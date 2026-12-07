@@ -1,0 +1,61 @@
+{
+  "schema_version": "agents-knowledge/v5",
+  "id": "M010-gpt-6-1-sol-api-boundary-20261205",
+  "key": "gpt-6-1-sol-api-tool-reasoning-boundary",
+  "type": "fact",
+  "conclusion": "As reviewed on 2026-12-05, GPT-6.1 Sol supports low, medium, high, xhigh and max reasoning, and tool calling requires Responses. The latest family guide now describes GPT-6.2, so use the selected model reference for its parameter contract. These API capabilities do not configure the Codex host or establish measured performance.",
+  "scope": "Current official API capability snapshot; no measured Sol performance or configured host model claim",
+  "modules": [
+    "openai-model",
+    "openai-docs"
+  ],
+  "tags": [
+    "gpt-6.1-sol",
+    "API",
+    "Responses",
+    "official"
+  ],
+  "files": [
+    "docs/reviews/agents-source-refresh-2026-12-05.md",
+    "docs/agents/sources.json"
+  ],
+  "sources": [
+    {
+      "kind": "official_document",
+      "url": "https://developers.openai.com/api/docs/models/gpt-6.1-sol.md",
+      "snapshot_path": "docs/reviews/agents-source-refresh-2026-12-05.md",
+      "sha256": "a0946d3b508c4f2966da7512862e28af31cbf8314070b9be767b86ec72893b7f",
+      "content_sha256": "02dff9ef937bbc97fb24ba7c936269a549563cfb8a49b91a6ba1c1575d2b77c0",
+      "checked_utc": "2026-12-05T06:36:43.5435703+00:00",
+      "review_after_utc": "2027-01-04T06:36:43.5435703+00:00",
+      "locator": "Reviewed official model and family-guide boundaries in the dated source refresh report"
+    },
+    {
+      "kind": "official_document",
+      "url": "https://developers.openai.com/api/docs/guides/latest-model.md",
+      "snapshot_path": "docs/reviews/agents-source-refresh-2026-12-05.md",
+      "sha256": "a0946d3b508c4f2966da7512862e28af31cbf8314070b9be767b86ec72893b7f",
+      "content_sha256": "d51a271ccee79b94428bc1d1a1591f9f98c424f2d9d084a37ccc4358dada40c0",
+      "checked_utc": "2026-12-05T06:36:43.5435703+00:00",
+      "review_after_utc": "2027-01-04T06:36:43.5435703+00:00",
+      "locator": "Reviewed official model and family-guide boundaries in the dated source refresh report"
+    }
+  ],
+  "verified_utc": "2026-12-05T06:36:43.5435703+00:00",
+  "verification": {
+    "result": "passed",
+    "summary": "Live model and family-guide references reviewed; source hashes and durable review checked.",
+    "method": "Direct official Markdown retrieval and semantic comparison, followed by live verification during promotion",
+    "reviewed_by": "Codex"
+  },
+  "freshness": {
+    "review_after_utc": "2027-01-04T06:36:43.5435703+00:00"
+  },
+  "status": "active",
+  "supersedes": [
+    "M009-gpt-6-1-sol-api-boundary-v5-final"
+  ],
+  "retracts": [],
+  "sensitive": false,
+  "reusable": true
+}

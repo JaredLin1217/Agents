@@ -35,6 +35,10 @@ try {
     $taskInput.objective='Complete the verified v5 core workflow';$taskInput.latest_adjustment='Acceptance remains current';$taskInput.completed+=@('CAS and resume verified')
     $completed=Save-AgentTask $provider $taskInput 1 -Complete
     Assert ($completed.checkpoint.status -eq 'completed' -and $completed.checkpoint.requirements.Count -eq 2) 'Task completion/history failed'
+    $hook=Resolve-SafePath $provider 'scripts/project-hooks.ps1'
+    $payload=@{cwd=$provider;hook_event_name='PostCompact';trigger='auto'}|ConvertTo-Json -Compress
+    $postCompact=(& $hook -Root $provider -InputJson $payload -ReadOnly)|ConvertFrom-Json -AsHashtable
+    Assert ($postCompact.systemMessage -match '^(Project checkpoint inspection:|No active project checkpoint\.)') 'PostCompact did not inspect project checkpoints'
     $doctor=(& pwsh -NoProfile -File (Join-Path $provider 'scripts/agents.ps1') doctor -Json)|ConvertFrom-Json -AsHashtable
     Assert ($doctor.status -eq 'ready' -and $doctor.telemetry -eq 'disabled') 'Unified CLI doctor failed'
     $plan=(& pwsh -NoProfile -File (Join-Path $provider 'scripts/agents.ps1') plan -Json)|ConvertFrom-Json -AsHashtable
