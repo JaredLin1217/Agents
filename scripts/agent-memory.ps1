@@ -3,20 +3,31 @@ function Test-KnowledgeSources {
     param([string]$Root,$Entry,[Nullable[DateTimeOffset]]$Now,[switch]$VerifyOfficial)
     $clock=Get-RuntimeClock $Now
     if([DateTimeOffset]::Parse($Entry.verified_utc) -gt $clock.AddMinutes(1)) { return $false }
-    if($Entry.schema_version -eq 'agents-knowledge/v5' -and $Entry.freshness.review_after_utc -and $clock -ge [DateTimeOffset]::Parse($Entry.freshness.review_after_utc)) { return $false }
+    if($Entry.schema_version -eq 'agents-knowledge/v6' -and $Entry.freshness.review_after_utc -and $clock -ge [DateTimeOffset]::Parse($Entry.freshness.review_after_utc)) { return $false }
+    if($Entry.Contains('lineage')){
+        $prior=Resolve-SafePath $Root $Entry.lineage.path
+        if((Get-AgentHash $prior) -ne $Entry.lineage.sha256){
+            if($Entry.lineage.path -cnotmatch '^docs/memory/entries/[^/]+\.json$' -or -not [IO.File]::Exists($prior)){return $false}
+            $text=[IO.File]::ReadAllText($prior)
+            if($text.Contains([char]13) -or -not $text.EndsWith([char]10)){return $false}
+            $crlf=[string][char]13+[char]10
+            $previous=$text.Substring(0,$text.Length-1).Replace([string][char]10,$crlf)+[char]10
+            if((Get-TextHash $previous) -ne $Entry.lineage.sha256 -and (Get-TextHash ($previous.Substring(0,$previous.Length-1)+$crlf)) -ne $Entry.lineage.sha256){return $false}
+        }
+    }
     $durable=$false
     foreach($source in $Entry.sources) {
         $path=if($source.ContainsKey('path')){$source.path}else{$source.snapshot_path}
         if($path -match '^(\.agents/runtime|\.git)(/|$)') { continue }
         if((Get-AgentHash (Resolve-SafePath $Root $path)) -ne $source.sha256) { return $false }
         $durable=$true
-        if($Entry.schema_version -eq 'agents-knowledge/v5') {
+        if($Entry.schema_version -eq 'agents-knowledge/v6') {
             if($source.kind -eq 'official_document') {
                 if([DateTimeOffset]::Parse($source.checked_utc) -gt $clock.AddMinutes(1) -or $clock -ge [DateTimeOffset]::Parse($source.review_after_utc)) { return $false }
                 if($VerifyOfficial) {
                     $uri=[uri]$source.url
                     if($uri.Scheme -ne 'https' -or $uri.Host -notin @('developers.openai.com','platform.openai.com','learn.chatgpt.com')) { throw 'Only registered official OpenAI sources are supported.' }
-                    $response=Invoke-WebRequest -Uri $uri -MaximumRedirection 0
+                    $response=Invoke-WebRequest -Uri $uri -MaximumRedirection 0 -TimeoutSec 20
                     if((Get-TextHash ([string]$response.Content)) -ne $source.content_sha256) { return $false }
                 }
             } elseif($source.kind -eq 'user_decision' -and -not $source.explicit) { return $false }
@@ -35,9 +46,9 @@ function Get-ProjectKnowledge {
             try {
                 $relative=[IO.Path]::GetRelativePath($Root,$fileInfo.FullName).Replace('\','/')
                 $entry=Read-AgentJson (Resolve-SafePath $Root $relative) $schema
+                if($fileInfo.BaseName -cne $entry.id){throw 'Knowledge file and ID differ.'}
                 $entry['entry_path']=$relative
-                try { $entry['fresh']=Test-KnowledgeSources $Root $entry $Now -VerifyOfficial:$VerifyOfficial }
-                catch { $entry['fresh']=$false;$gaps.Add("Source could not be verified: $($entry.id)") }
+                $entry['fresh']=$false
                 $entries.Add($entry)
             } catch { $invalid=$true;$gaps.Add("Invalid knowledge: $($fileInfo.Name)") }
         }
@@ -55,6 +66,11 @@ function Get-ProjectKnowledge {
         }
     }
     $retired=@($entries|Where-Object status -IN @('active','superseded','retracted')|ForEach-Object { @($_.supersedes)+@($_.retracts) })
+    foreach($entry in $entries) {
+        if($entry.id -in $retired -or $entry.status -notin @('active','retracted')){continue}
+        try { $entry.fresh=Test-KnowledgeSources $Root $entry $Now -VerifyOfficial:$VerifyOfficial }
+        catch { $gaps.Add("Source could not be verified: $($entry.id)") }
+    }
     $resolved=@($entries|Where-Object { $_.fresh -and $_.status -in @('active','retracted') }|ForEach-Object { @($_.supersedes)+@($_.retracts) })
     foreach($entry in $entries) {
         if(-not $entry.fresh -and $entry.status -eq 'active' -and $entry.id -notin $retired) { $gaps.Add("Source changed: $($entry.id)") }
@@ -66,7 +82,7 @@ function Get-ProjectKnowledge {
     }
     $active=@($active|Where-Object key -NotIn $conflicts)
     foreach($key in $conflicts|Sort-Object -Unique) { $gaps.Add("Conflicted scope suppressed: $key") }
-    if($invalid) { $active=@() }
+    if($invalid -or $duplicates.Count -or @($gaps | Where-Object {$_ -like 'Invalid supersession*'}).Count) { $active=@() }
     $selected=@(foreach($entry in $active) {
         if($Scope -and $Scope -ne $entry.scope) { continue }
         if($Module.Count -and -not @($Module|Where-Object { $_ -in $entry.modules }).Count) { continue }
@@ -75,10 +91,10 @@ function Get-ProjectKnowledge {
         $search=(@($entry.conclusion,$entry.scope,$entry.key)+@($entry.modules)+@($entry.tags)+@($entry.files)) -join ' '
         $hits=@($Query|Where-Object { $_ -and $search.IndexOf($_,[StringComparison]::OrdinalIgnoreCase) -ge 0 }).Count
         if($Query.Count -and -not $hits) { continue }
-        $summary=[ordered]@{id=$entry.id;type=$entry.type;conclusion=$entry.conclusion;scope=$entry.scope;modules=$entry.modules;
+        $summary=[ordered]@{id=$entry.id;key=$entry.key;type=$entry.type;conclusion=$entry.conclusion;scope=$entry.scope;modules=$entry.modules;
             tags=$entry.tags;files=$entry.files;path=$entry.entry_path;query_hits=$hits;verified_utc=$entry.verified_utc;
             source_check=$(if($VerifyOfficial){'file hashes, review deadlines and live official documents'}else{'file hashes and review deadlines; official recall is an as-of snapshot'})}
-        if($Expand) { $summary['sources']=$entry.sources;$summary['verification']=$entry.verification;$summary['supersedes']=$entry.supersedes;$summary['retracts']=$entry.retracts }
+        if($Expand) { if($entry.Contains('lineage')){$summary['lineage']=$entry.lineage};$summary['sources']=$entry.sources;$summary['verification']=$entry.verification;$summary['supersedes']=$entry.supersedes;$summary['retracts']=$entry.retracts }
         $summary
     })
     return @{entries=@($selected|Sort-Object @{Expression='query_hits';Descending=$true},id);gaps=@($gaps.ToArray()|Sort-Object -Unique);
@@ -89,7 +105,7 @@ function Publish-ProjectKnowledge {
         [switch]$Automatic,[switch]$VerifyOfficial,[Nullable[DateTimeOffset]]$Now)
     $schema=Get-AgentAsset $Root 'schemas/knowledge.schema.json';$entry=Read-AgentJson (Resolve-SafePath $Root $InputPath) $schema
     $settings=Get-ProjectSettings $Root
-    if($Automatic -and ($entry.schema_version -ne 'agents-knowledge/v5' -or -not $entry.reusable -or $entry.verification.result -ne 'passed')) { throw 'Automatic promotion requires reusable, reviewed v5 knowledge.' }
+    if($Automatic -and ($entry.schema_version -ne 'agents-knowledge/v6' -or -not $entry.reusable -or $entry.verification.result -ne 'passed')) { throw 'Automatic promotion requires reusable, reviewed v6 knowledge.' }
     if($Automatic -and @($entry.sources|Where-Object kind -EQ 'official_document').Count -and -not $VerifyOfficial) { throw 'Automatic official knowledge promotion requires a live source check.' }
     if($entry.status -ne $(if($Action -eq 'Retract'){'retracted'}else{'active'}) -or -not (Test-KnowledgeSources $Root $entry $Now -VerifyOfficial:$VerifyOfficial)) { throw 'Only reviewed, source-verified records may be published.' }
     $relations=@($entry.supersedes);if($entry.ContainsKey('retracts')) { $relations+=@($entry.retracts) }
@@ -99,5 +115,19 @@ function Publish-ProjectKnowledge {
     }
     $destination=Resolve-SafePath $Root "$($settings.knowledge_directory)/$($entry.id).json"
     if(Test-Path -LiteralPath $destination) { throw 'Existing knowledge is immutable; create a new ID.' }
-    Write-AgentJson $destination $entry -NoClobber -Root $Root
+    $lock=Enter-RuntimeLock $Root 'knowledge'
+    try {
+        $existing=Get-ProjectKnowledge $Root
+        if($Automatic -and ($existing.gaps.Count -or @($existing.entries|Where-Object {$_.key -eq $entry.key -and $_.id -notin $relations}).Count)){
+            throw 'Automatic promotion stopped for conflict or unresolved evidence.'
+        }
+        Write-AgentJson $destination $entry -NoClobber -Root $Root
+    } finally {Exit-RuntimeLock $lock}
+}
+
+function Update-KnowledgeIndex([string]$Root) {
+    $result=Get-ProjectKnowledge $Root
+    $index=@{schema_version='agents-memory-index/v6';entries=$result.entries;gaps=$result.gaps}
+    Write-AgentJson (Get-RuntimePath $Root 'state/memory-index.json') $index -Root $Root
+    return $result
 }

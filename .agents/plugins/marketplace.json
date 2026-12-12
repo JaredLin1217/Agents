@@ -1,0 +1,20 @@
+{
+  "name": "agents-local-marketplace",
+  "interface": {
+    "displayName": "Agents Governance"
+  },
+  "plugins": [
+    {
+      "name": "agents-governance",
+      "source": {
+        "source": "local",
+        "path": "./plugins/agents-governance"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity"
+    }
+  ]
+}

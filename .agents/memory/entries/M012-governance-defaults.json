@@ -1,0 +1,64 @@
+{
+  "schema_version": "agents-knowledge/v6",
+  "id": "M012-governance-defaults",
+  "key": "agents-project-policy",
+  "type": "decision",
+  "conclusion": "One .agents layout, immutable knowledge, explicit migration and an offline plugin. Keep scratch and packages 7 days, validation 30 days and completed tasks 90 days. Protect unresolved work and rollback dependencies.",
+  "scope": "Approved deployment and retention defaults",
+  "modules": [
+    "runtime",
+    "memory",
+    "deployment",
+    "validation",
+    "distribution"
+  ],
+  "tags": [
+    "governance",
+    "retention",
+    "offline"
+  ],
+  "files": [
+    "docs/agents/decisions/2026-12-12-agents-6.json",
+    "docs/agents/runtime-policy.json"
+  ],
+  "sources": [
+    {
+      "kind": "user_decision",
+      "path": "docs/agents/decisions/2026-12-12-agents-6.json",
+      "sha256": "7c970125e3bc10a47de8fa0290db8cfead8475adf0e29912bd278eada7dc59ea",
+      "locator": "Explicitly approved 6.0.0 scope",
+      "explicit": true
+    },
+    {
+      "kind": "file_snapshot",
+      "path": "docs/agents/runtime-policy.json",
+      "sha256": "f47271cc848feb26663787a063a01941e3b625ef9c4a2d47f827259216a24e93",
+      "commit": "36a83a5f70f4981480e08920e2e19e6b6ee3ff0f",
+      "locator": "Retention settings"
+    }
+  ],
+  "verified_utc": "2026-12-12T01:19:15.2182141+00:00",
+  "verification": {
+    "summary": "Reviewed evidence and current policy for Agents 6.",
+    "result": "passed",
+    "reviewed_by": "Codex",
+    "method": "Inspect approved scope, current source and exact hashes"
+  },
+  "freshness": {
+    "review_after_utc": null
+  },
+  "status": "active",
+  "supersedes": [],
+  "retracts": [],
+  "sensitive": false,
+  "reusable": true,
+  "lineage": {
+    "sha256": "45c3f8e49f55454321e5d56a1dd0499d5a9b187834a09097c8e202c406dca5f2",
+    "path": "docs/memory/entries/M006-approved-v5-policy.json",
+    "id": "M006-approved-v5-policy",
+    "retracts": [],
+    "supersedes": [
+      "M003-approved-runtime-policy"
+    ]
+  }
+}

@@ -1,190 +1,263 @@
-. "$PSScriptRoot/agent-runtime.ps1"
-function Assert-OwnedPath([string]$Path) {
-    if($Path -match '\\|(^|/)\.\.?(/|$)|:|//' -or $Path.EndsWith('/')) { throw "Noncanonical owned path: $Path" }
-    if ($Path -match '(^|/)memory(/|\.)|^\.codex/|^\.git/|^\.agents/runtime/|(^|/)README\.md$|(^|/)agents\.json$') {
-        throw "Protected target data: $Path"
-    }
-    if ($Path -notmatch '^(AGENTS\.md|\.agents/\.gitignore|\.agents/managed\.json|(?:\.agents/)?(?:bin|scripts|schemas|docs/agents|docs/runbooks|docs/templates|docs/reviews)/.+|\.agents/skills/.+)$') {
-        throw "Path is outside the managed boundary: $Path"
-    }
+. "$PSScriptRoot/agent-tasks.ps1"
+
+$script:HoldingDeployLock=$false
+function Assert-ManagedPath([string]$Path,[switch]$Migration){
+    if($Path -cmatch '^(AGENTS\.md|\.agents/(\.gitignore|managed\.json|(bin|scripts|schemas|docs|templates|skills)/[a-zA-Z0-9_.\-/]+))$'){return}
+    if($Migration -and $Path -cin @((Read-AgentJson "$PSScriptRoot/../migrations/v5/catalog.json").Values|ForEach-Object root)){return}
+    throw "Protected or unowned deployment path: $Path"
 }
-function Get-DeploymentEntries([string]$Provider, [string]$Layout) {
+function Get-DeploymentEntries([string]$Provider){
     $catalog=Read-AgentJson (Resolve-SafePath $Provider 'docs/agents/deployment.json') (Resolve-SafePath $Provider 'schemas/deployment.schema.json')
-    $seen=@{}
-    $sources=@{}
-    foreach($file in $catalog.files) {
-        $path=[string]$file[$Layout]
-        Assert-OwnedPath $path
-        if($seen.ContainsKey($path)) { throw "Duplicate destination: $path" }
-        $seen[$path]=$true
-        $source=Resolve-SafePath $Provider $file.source
-        if($sources.ContainsKey($file.source)) { throw "Duplicate source: $($file.source)" }; $sources[$file.source]=$true
-        $hash=Get-AgentHash $source
-        if($hash -eq 'missing') { throw "Missing deployment source: $($file.source)" }
-        [ordered]@{source=$file.source;path=$path;sha256=$hash}
+    $seen=@{};$sources=@{}
+    foreach($file in $catalog.files){
+        Assert-ManagedPath $file.path
+        if($seen[$file.path] -or $sources[$file.source] -or $file.path -eq '.agents/managed.json'){throw 'Invalid or duplicate catalog mapping.'}
+        $seen[$file.path]=$true;$sources[$file.source]=$true
+        $src=$file.source
+        if((Test-Path -LiteralPath (Join-Path $Provider 'plugin.json')) -and $src.StartsWith('.agents/skills/')){$src=$src.Substring(8)}
+        $sha=Get-AgentHash (Resolve-SafePath $Provider $src)
+        if($sha -eq 'missing'){throw "Missing payload: $src"}
+        [ordered]@{source=$file.source;path=$file.path;sha256=$sha}
+    }
+    foreach($required in 'AGENTS.md','.agents/scripts/agents.ps1','.agents/.gitignore','.agents/schemas/managed.schema.json'){
+        if(-not $seen[$required]){throw "Incomplete deployment: $required"}
     }
 }
-function Get-DeploymentPlan([string]$Provider,[string]$Target,[string]$Layout) {
-    $manifestPath=Resolve-SafePath $Target '.agents/managed.json'
-    $old=@{files=@()}
-    if(Test-Path -LiteralPath $manifestPath) {
-        $old=Read-AgentJson $manifestPath (Resolve-SafePath $Provider 'schemas/managed.schema.json')
-        if($Layout -eq 'auto') { $Layout=$old.layout }
-        if($Layout -ne $old.layout) { throw 'Layout migration requires a separately reviewed migration, not an upgrade.' }
-    } elseif($Layout -eq 'auto') {
-        if(Test-Path -LiteralPath (Join-Path $Target '.agents/docs/agents')) { $Layout='dot-agents-layout' }
-        else { $Layout='root-layout' }
+function Assert-Consumer([string]$Root){
+    $manifest=Read-AgentJson (Resolve-SafePath $Root '.agents/managed.json') "$PSScriptRoot/../schemas/managed.schema.json"
+    $seen=@{}
+    foreach($file in $manifest.files){
+        Assert-ManagedPath $file.path
+        if($file.path -eq '.agents/managed.json'){throw 'A manifest cannot own itself.'}
+        if($seen[$file.path] -or (Get-AgentHash (Resolve-SafePath $Root $file.path)) -ne $file.sha256){throw "Manifest drift: $($file.path)"}
+        $seen[$file.path]=$true
     }
-    $entries=@(Get-DeploymentEntries $Provider $Layout)
-    $owned=@{}
-    foreach($file in $old.files) {
-        Assert-OwnedPath $file.path
-        if($owned.ContainsKey($file.path)) { throw "Duplicate owned path: $($file.path)" }
-        $owned[$file.path]=$file
+    foreach($required in 'AGENTS.md','.agents/scripts/agents.ps1','.agents/.gitignore','.agents/schemas/managed.schema.json'){
+        if(-not $seen[$required]){throw "Missing managed asset: $required"}
     }
-    $ops=[Collections.Generic.List[object]]::new()
-    $conflicts=[Collections.Generic.List[string]]::new()
-    foreach($entry in $entries) {
-        $actual=Get-AgentHash (Resolve-SafePath $Target $entry.path)
-        if($owned.ContainsKey($entry.path)) {
-            if($actual -ne $owned[$entry.path].sha256) { $conflicts.Add("Modified managed file: $($entry.path)") }
-        } elseif($actual -ne 'missing') { $conflicts.Add("Unowned existing file: $($entry.path)") }
-        $ops.Add([ordered]@{path=$entry.path;source=$entry.source;before=$actual;after=$entry.sha256;
-            action=$(if($actual -eq $entry.sha256){'unchanged'}elseif($actual -eq 'missing'){'create'}else{'update'})})
+    $null=Get-ProjectSettings $Root
+    return $manifest
+}
+function Get-JournalInfo([string]$Target,[string]$Id){
+    if($Id -notmatch '^deploy-[a-f0-9]{32}$'){throw 'Invalid deployment transaction.'}
+    $pointer=Read-AgentJson (Get-RuntimePath $Target "ledger/deployments/$Id.json")
+    $path=Get-RuntimePath $Target "runs/$($pointer.run_id)/backup/journal.json"
+    $journal=Read-AgentJson $path
+    $owner=Read-AgentJson (Get-RuntimePath $Target "ledger/artifacts/$($pointer.artifact_id).json")
+    if($journal.id -ne $Id -or $owner.category -ne 'backup' -or $owner.run_id -ne $pointer.run_id -or
+        $owner.path -ne ".agents/runtime/runs/$($pointer.run_id)/backup" -or -not $owner.retain_reasons.Count -or
+        (Get-TextHash (ConvertTo-AgentCanonicalJson $journal.entries)) -ne $pointer.digest){throw 'Invalid or retired backup.'}
+    if($owner.status -ne 'active' -and $journal.status -ne 'applying' -and
+        -not(Test-RuntimeArtifactFootprint $owner (Get-RuntimeFootprint $Target $owner.path))){throw 'Damaged deployment backup.'}
+    return @{path=$path;owner=$owner;journal=$journal}
+}
+function Add-PlanItem($Plan,[string]$Path,[string]$Hash,[string]$Source=''){
+    $before=Get-AgentHash (Resolve-SafePath $Plan.identity.root $Path)
+    $action=if($before -eq $Hash){'unchanged'}elseif($Hash -eq 'missing'){'delete'}elseif($before -eq 'missing'){'create'}else{'update'}
+    $Plan.operations+=@([ordered]@{action=$action;path=$Path;source=$Source;before=$before;after=$Hash})
+}
+function Get-DeploymentPlan([string]$Provider,[string]$Target,[string]$Operation,[string]$Id){
+    $identity=Get-AgentIdentity $Target
+    if($identity.root -eq $Provider){throw 'Cannot deploy into the distribution.'}
+    $manifest=Resolve-SafePath $Target '.agents/managed.json'
+    $plan=[ordered]@{schema_version='agents-deployment-plan/v6';version=(Get-AgentVersion $Provider);identity=$identity;operation=$Operation;id=$Id;conflicts=@();operations=@();review=@()}
+    $data=@{};$old=@{files=@()};$new=@();$pending=@{};$owned=@{};$expected=@{}
+    $migration=$Operation -eq 'migrate'
+    $approved=@{}
+    foreach($asset in Get-DeploymentEntries $Provider){$approved[$asset.path]=$asset.source}
+    if(-not (Test-AgentAccess $Target)){$plan.conflicts+='No write permission detected.'}
+    $lockDir=Get-RuntimePath $Target 'state/locks'
+    foreach($lock in Get-ChildItem -LiteralPath $lockDir -File -ErrorAction SilentlyContinue){
+        if($lock.Name -ne 'deployment.lock' -or -not $script:HoldingDeployLock){$plan.conflicts+="Lock: $($lock.Name)"}
     }
-    foreach($file in $old.files) {
-        if($file.path -notin @($entries | ForEach-Object path)) {
-            $actual=Get-AgentHash (Resolve-SafePath $Target $file.path)
-            if($actual -ne $file.sha256) { $conflicts.Add("Modified retired file: $($file.path)") }
-            $ops.Add([ordered]@{path=$file.path;source='';before=$actual;after='missing';action='delete'})
+    foreach($f in Get-ChildItem -LiteralPath (Get-RuntimePath $Target 'ledger/deployments') -File -ErrorAction SilentlyContinue){
+        $pointer=Read-AgentJson (Resolve-SafePath $Target ([IO.Path]::GetRelativePath($Target,$f.FullName).Replace('\','/')))
+        $journal=Get-RuntimePath $Target "runs/$($pointer.run_id)/backup/journal.json"
+        if((Test-Path -LiteralPath $journal) -and (Read-AgentJson $journal).status -eq 'applying' -and
+            ($Operation -ne 'rollback' -or $Id -ne $f.BaseName)){$plan.conflicts+="Interrupted transaction: $($f.BaseName)"}
+    }
+    if($Operation -eq 'rollback'){
+        $info=Get-JournalInfo $Target $Id
+        $j=$info.journal
+        if($j.status -notin 'committed','applying'){throw 'Already rolled back.'}
+        $plan.journal_sha256=Get-AgentHash $info.path
+        $seen=@{}
+        foreach($item in $j.entries){
+            if($seen[$item.path]){throw 'Duplicate rollback destination.'}
+            $seen[$item.path]=$true
+            if($item.path -cnotmatch '^\.agents/(runtime/(state/v6/(archive|tasks/[\w-]+)\.json|runs/run-[a-f0-9]{32}/task/revision-\d+\.json|ledger/v6/(runs/run|artifacts/artifact)-[a-f0-9]{32}\.json)|memory/entries/[\w-]+\.json|config\.json)$'){
+                Assert-ManagedPath $item.path -Migration:($j.operation -eq 'migrate')
+            }
+            if($j.operation -ne 'migrate' -and $item.path -notin @('.agents/managed.json','.agents/config.json') -and -not $approved.ContainsKey($item.path)){throw 'Unknown rollback path.'}
+            if($item.before -ne 'missing'){
+                $bytes=[Convert]::FromBase64String($item.backup)
+                if((Get-BytesHash $bytes) -ne $item.before){throw 'Damaged rollback bytes.'}
+                $data[$item.path]=$bytes
+            }
+            $current=Get-AgentHash (Resolve-SafePath $Target $item.path)
+            if($current -ne $item.after -and ($j.status -ne 'applying' -or $current -ne $item.before)){$plan.conflicts+="Rollback drift: $($item.path)"}
+            if($item.path -eq '.agents/.gitignore' -and $item.before -eq 'missing'){
+                # Keep the journal and other retained runtime state out of Git.
+                $plan.review+='Runtime ignore rule will remain in place.'
+                continue
+            }
+            Add-PlanItem $plan $item.path $item.before
+        }
+    }else{
+        if(Test-Path -LiteralPath $manifest){
+            if($migration){
+                . "$Provider/migrations/v5/import.ps1"
+                $old=Read-AgentJson $manifest "$Provider/migrations/v5/schemas/managed.schema.json"
+                Test-OldOwnership $Target $old
+                $state=Get-PreviousState $Target
+                $plan.previous=$state.digest;$plan.review=$state.summary.review;$pending=$state.pending
+                foreach($path in $state.changes.Keys){
+                    if(Test-Path -LiteralPath (Resolve-SafePath $Target $path)){$plan.conflicts+="Unowned state: $path";continue}
+                    $data[$path]=Get-JsonBytes $state.changes[$path]
+                }
+            }else{
+                $old=Read-AgentJson $manifest "$Provider/schemas/managed.schema.json"
+                if([version]$old.version -gt [version]$plan.version){throw 'Downgrade requires rollback.'}
+            }
+        }elseif($Operation -ne 'install'){throw 'A managed project is required.'}
+        foreach($f in $old.files){
+            if(-not $migration -and $approved[$f.path] -cne $f.source){throw "Unrecognized managed entry: $($f.path)"}
+            Assert-ManagedPath $f.path -Migration:$migration
+            if($owned[$f.path] -or (Get-AgentHash (Resolve-SafePath $Target $f.path)) -ne $f.sha256){$plan.conflicts+="Managed file modified: $($f.path)"}
+            $owned[$f.path]=$true
+        }
+        if($Operation -ne 'uninstall'){
+            $new=@(Get-DeploymentEntries $Provider)
+            foreach($f in $new){
+                $expected[$f.path]=$true
+                if($f.path -eq '.agents/.gitignore' -and (Get-AgentHash (Resolve-SafePath $Target $f.path)) -eq $f.sha256){$owned[$f.path]=$true}
+                if(-not $owned[$f.path] -and (Test-Path -LiteralPath (Resolve-SafePath $Target $f.path))){$plan.conflicts+="Unowned existing file: $($f.path)"}
+                Add-PlanItem $plan $f.path $f.sha256 $f.source
+            }
+            $settings=Resolve-SafePath $Target '.agents/config.json'
+            if(-not(Test-Path -LiteralPath $settings)){
+                $checks=@()
+                if($migration -and (Test-Path -LiteralPath (Resolve-SafePath $Target 'agents.json'))){
+                    $priorConfig=Read-AgentJson (Resolve-SafePath $Target 'agents.json')
+                    if($priorConfig.Contains('consumer_checks')){$checks=$priorConfig.consumer_checks}
+                }
+                $data['.agents/config.json']=Get-JsonBytes @{schema_version='agents-config/v6';consumer_checks=$checks}
+            }else{$null=Read-AgentJson $settings "$Provider/schemas/config.schema.json"}
+            if($data.ContainsKey('.agents/config.json') -and -not (Test-Json -Json ([Text.Encoding]::UTF8.GetString($data['.agents/config.json'])) -SchemaFile "$Provider/schemas/config.schema.json")){throw 'Review old wrapper configuration.'}
+            $data['.agents/managed.json']=Get-JsonBytes @{schema_version='agents-managed/v6';version=$plan.version;layout='dot-agents-layout';files=$new}
+            foreach($key in $data.Keys | Sort-Object){if($key -ne '.agents/managed.json'){Add-PlanItem $plan $key (Get-BytesHash $data[$key])}}
+        }
+        foreach($f in $old.files){
+            if(-not $expected[$f.path]){
+                if($Operation -eq 'uninstall' -and $f.path -eq '.agents/.gitignore'){continue}
+                Add-PlanItem $plan $f.path 'missing'
+            }
+        }
+        $after=if($Operation -eq 'uninstall'){'missing'}else{Get-BytesHash $data['.agents/managed.json']}
+        Add-PlanItem $plan '.agents/managed.json' $after
+    }
+    if($pending.Count){
+        foreach($task in $pending.Keys|Sort-Object){
+            $map=Get-ImportedTaskFiles $Target $pending[$task]
+            foreach($key in $map.Keys){
+                if(Test-Path -LiteralPath (Resolve-SafePath $Target $key)){$plan.conflicts+="Occupied task destination: $key"}
+                $data[$key]=$map[$key]
+                Add-PlanItem $plan $key (Get-BytesHash $map[$key])
+            }
         }
     }
-    $version=(Read-AgentJson (Join-Path $Provider 'agents.json')).version
-    $manifest=[ordered]@{schema_version='agents-managed/v5';version=$version;layout=$Layout;files=$entries}
-    $manifestText=($manifest|ConvertTo-Json -Depth 20).Replace("`r`n","`n")+"`n"
-    $manifestHash=Get-TextHash $manifestText
-    $ops.Add([ordered]@{path='.agents/managed.json';source='';before=(Get-AgentHash $manifestPath);after=$manifestHash;
-        action=$(if((Get-AgentHash $manifestPath) -eq $manifestHash){'unchanged'}else{'update'})})
-    $data=[ordered]@{layout=$Layout;operations=@($ops.ToArray());conflicts=@($conflicts.ToArray());manifest=$manifest}
-    $digest=Get-TextHash (([IO.Path]::GetFullPath($Target)) + ($data|ConvertTo-Json -Depth 30 -Compress))
-    $data['plan_digest']=$digest
-    return $data
+    if($plan.conflicts.Count){$plan.review+='Preserve conflicting files. Review before/after hashes against the distribution, integrate local changes separately and preview again.'}
+    $plan.plan_digest=Get-TextHash (ConvertTo-AgentCanonicalJson $plan)
+    return @{plan=$plan;data=$data;pending=$pending}
 }
-function Get-DeploymentJournalPath([string]$Target,[string]$Id) {
-    if($Id -notmatch '^deploy-[a-f0-9]{32}$') { throw 'Invalid transaction ID.' }
-    $pointerPath=Get-RuntimePath $Target "ledger/deployments/$Id.json"
-    if(Test-Path -LiteralPath $pointerPath) {
-        $pointer=Read-AgentJson $pointerPath
-        if($pointer.path -notmatch '^\.agents/runtime/runs/run-[a-f0-9]{32}/backup/journal\.json$') { throw 'Invalid deployment journal pointer.' }
-        return Resolve-SafePath $Target $pointer.path
-    }
-    return Get-RuntimePath $Target "deployments/$Id.json"
-}
-function Restore-Deployment([string]$Target,[string]$Id) {
-    $legacy=Get-RuntimePath $Target 'deployment.lock';$legacyHandle=$null
-    if(Test-Path -LiteralPath $legacy) { $legacyHandle=[IO.File]::Open($legacy,[IO.FileMode]::Open,[IO.FileAccess]::Write,[IO.FileShare]::None) }
-    $lock=$null
-    try { $lock=Enter-RuntimeLock $Target 'deployment';return Restore-DeploymentContent $Target $Id }
-    finally {
-        if($lock) { Exit-RuntimeLock $lock }
-        if($legacyHandle) { $legacyHandle.Dispose();Remove-Item -LiteralPath $legacy }
-    }
-}
-function Restore-DeploymentContent([string]$Target,[string]$Id) {
-    if($Id -notmatch '^deploy-[a-f0-9]{32}$') { throw 'Invalid transaction ID.' }
-    $journalPath=Get-DeploymentJournalPath $Target $Id
-    $journal=Read-AgentJson $journalPath
-    if($journal.id -ne $Id -or $journal.status -notin @('committed','applying') -or -not $journal.entries.Count) { throw 'Transaction is not rollback eligible.' }
-    $seen=@{}
-    foreach($entry in $journal.entries) {
-        Assert-OwnedPath $entry.path
-        if($seen.ContainsKey($entry.path) -or $entry.before -notmatch '^(missing|[a-f0-9]{64})$' -or $entry.after -notmatch '^(missing|[a-f0-9]{64})$') { throw 'Invalid rollback journal.' }
-        $seen[$entry.path]=$true
-        $actual=Get-AgentHash (Resolve-SafePath $Target $entry.path)
-        if($actual -notin @($entry.before,$entry.after)) { throw "Rollback conflict: $($entry.path)" }
-        if($entry.before -ne 'missing') {
-            $bytes=[Convert]::FromBase64String($entry.backup)
-            $hash=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)).ToLowerInvariant()
-            if($hash -ne $entry.before) { throw "Damaged rollback backup: $($entry.path)" }
-        }
-    }
-    foreach($entry in @($journal.entries)[($journal.entries.Count-1)..0]) {
-        $dest=Resolve-SafePath $Target $entry.path
-        if((Get-AgentHash $dest) -notin @($entry.before,$entry.after)) { throw "Concurrent rollback conflict: $($entry.path)" }
-        if($entry.before -eq 'missing') { if(Test-Path -LiteralPath $dest) { Remove-Item -LiteralPath $dest } }
-        else { [IO.Directory]::CreateDirectory((Split-Path -Parent $dest))|Out-Null; [IO.File]::WriteAllBytes($dest,[Convert]::FromBase64String($entry.backup)) }
-    }
-    $journal.status='rolled_back'
-    Write-AgentJson $journalPath $journal -Root $Target
-    Add-RuntimeEvent $Target $Id 'rolled_back' @{journal=[IO.Path]::GetRelativePath($Target,$journalPath).Replace('\','/')}
-    $pointerPath=Get-RuntimePath $Target "ledger/deployments/$Id.json"
-    if(Test-Path -LiteralPath $pointerPath) {
-        $pointer=Read-AgentJson $pointerPath;$entry=Read-AgentJson (Get-RuntimePath $Target "ledger/artifacts/$($pointer.artifact_id).json")
-        $footprint=Get-RuntimeFootprint $Target $entry.path;$entry.sha256=$footprint.digest;$entry.items=$footprint.items
-        Write-AgentJson (Get-RuntimePath $Target "ledger/artifacts/$($entry.id).json") $entry -Root $Target
-    }
-    return @{transaction_id=$Id;status='rolled_back'}
-}
-function Invoke-Deployment([string]$Provider,[string]$Target,[string]$Layout,[string]$ExpectedPlanDigest,[switch]$DryRun) {
-    if(-not(Test-Path -LiteralPath $Target -PathType Container)) { throw 'Target must already exist.' }
-    $Target=[IO.Path]::GetFullPath($Target)
-    if($Target -eq [IO.Path]::GetFullPath($Provider)) { throw 'Provider cannot deploy into itself.' }
-    $plan=Get-DeploymentPlan $Provider $Target $Layout
-    if($DryRun) { return $plan }
-    if($plan.conflicts.Count) { throw ($plan.conflicts -join '; ') }
-    if(-not $ExpectedPlanDigest -or $ExpectedPlanDigest -ne $plan.plan_digest) { throw 'Dry-run approval digest missing or stale.' }
-    $changed=@($plan.operations|Where-Object action -NE 'unchanged')
-    $legacyLock=Get-RuntimePath $Target 'deployment.lock'
-    if(Test-Path -LiteralPath $legacyLock) { throw 'Legacy deployment lock requires inspection.' }
-    $lock=Enter-RuntimeLock $Target 'deployment'
-    $id='deploy-'+[guid]::NewGuid().ToString('N')
+
+function Invoke-Deployment([string]$Provider,[string]$Target,[string]$Operation,[string]$Id,[string]$ExpectedDigest,[switch]$Apply){
+    $Target=[IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($Target))
+    $preview=(Get-DeploymentPlan $Provider $Target $Operation $Id).plan
+    if(-not $Apply){return $preview}
+    if($preview.conflicts.Count){throw ($preview.conflicts -join ', ')}
+    if($ExpectedDigest -cne $preview.plan_digest){throw 'Missing or stale preview digest.'}
+    $lock=Enter-RuntimeLock $Target deployment
+    $script:HoldingDeployLock=$true
     $run=$null
     try {
-        # Re-read after exclusive acquisition; a preview is not authorization for changed inputs.
-        $fresh=Get-DeploymentPlan $Provider $Target $Layout
-        if($fresh.plan_digest -ne $ExpectedPlanDigest) { throw 'Deployment inputs changed after preview.' }
-        foreach($directory in @((Get-RuntimePath $Target 'deployments'),(Get-RuntimePath $Target 'ledger/deployments'))) {
-            if(-not(Test-Path -LiteralPath $directory)) { continue }
-            foreach($file in Get-ChildItem -LiteralPath $directory -Filter '*.json' -File) {
-                if($directory -eq (Get-RuntimePath $Target 'ledger/deployments')) {
-                    $pointer=Read-AgentJson $file.FullName
-                    $backup=Read-AgentJson (Get-RuntimePath $Target "ledger/artifacts/$($pointer.artifact_id).json")
-                    if($backup.status -eq 'deleted') { continue }
+        $fresh=Get-DeploymentPlan $Provider $Target $Operation $Id
+        if($fresh.plan.plan_digest -cne $ExpectedDigest -or $fresh.plan.conflicts.Count){throw 'Deployment changed after preview.'}
+        $ops=@($fresh.plan.operations|Where-Object action -ne unchanged)
+        if(-not $ops.Count -and $Operation -ne 'rollback'){return @{status='unchanged';plan_digest=$ExpectedDigest}}
+        if($Operation -eq 'rollback'){
+            $info=Get-JournalInfo $Target $Id
+            $journal=$info.journal;$journalPath=$info.path;$backup=$info.owner
+            [array]::Reverse($ops)
+        }else{
+            $entries=@(foreach($op in $ops){
+                $dest=Resolve-SafePath $Target $op.path
+                $before=''
+                if($op.before -ne 'missing'){
+                    $bytes=[IO.File]::ReadAllBytes($dest)
+                    if((Get-BytesHash $bytes) -ne $op.before){throw 'Changed before backup.'}
+                    $before=[Convert]::ToBase64String($bytes)
                 }
-                $oldJournal=Read-AgentJson (Get-DeploymentJournalPath $Target $file.BaseName)
-                if($oldJournal.status -eq 'applying') { throw "Interrupted deployment requires rollback: $($file.BaseName)" }
-            }
+                @{path=$op.path;before=$op.before;after=$op.after;backup=$before;mode=$(if(-not $IsWindows -and $op.before -ne 'missing'){[int][IO.File]::GetUnixFileMode($dest)}else{0})}
+            })
+            $Id='deploy-'+[guid]::NewGuid().ToString('N')
+            $run=New-AgentRun $Target "Deployment $Id" 'deploy'
+            $backup=Register-AgentArtifact -Root $Target -RunId $run.id -Path "$($run.path)/backup" -Category backup -Purpose 'Rollback journal with original bytes' -RetainReasons @('rollback dependency')
+            $journalPath=Resolve-SafePath $Target "$($backup.path)/journal.json"
+            $journal=@{id=$Id;status='applying';operation=$Operation;entries=$entries;plan_digest=$ExpectedDigest}
+            Write-AgentJson $journalPath $journal -NoClobber -Root $Target
+            $pointer=@{run_id=$run.id;artifact_id=$backup.id;digest=(Get-TextHash (ConvertTo-AgentCanonicalJson $entries))}
+            Write-AgentJson (Get-RuntimePath $Target "ledger/deployments/$Id.json") $pointer -NoClobber -Root $Target
+            $null=Get-JournalInfo $Target $Id
         }
-        if(-not $changed.Count) { return @{status='unchanged';plan_digest=$plan.plan_digest} }
-        $entries=@($changed|ForEach-Object {
-            $dest=Resolve-SafePath $Target $_.path
-            @{path=$_.path;before=$_.before;after=$_.after;backup=$(if($_.before -eq 'missing'){''}else{[Convert]::ToBase64String([IO.File]::ReadAllBytes($dest))})}
-        })
-        $run=New-AgentRun $Target "Deployment transaction $id" 'deploy'
-        $artifact=Register-AgentArtifact -Root $Target -RunId $run.id -Path "$($run.path)/backup" -Category backup -Purpose 'Rollback journal and original bytes' -RetainReasons @('rollback dependency; explicit retirement required')
-        $relative="$($artifact.path)/journal.json";$journalPath=Resolve-SafePath $Target $relative
-        $journal=@{id=$id;status='applying';entries=$entries}
-        Write-AgentJson $journalPath $journal -Root $Target
-        Write-AgentJson (Get-RuntimePath $Target "ledger/deployments/$id.json") @{path=$relative;run_id=$run.id;artifact_id=$artifact.id} -NoClobber -Root $Target
-        foreach($op in $changed) {
+        $checkedNew=$false
+        foreach($op in $ops){
             $dest=Resolve-SafePath $Target $op.path
-            if((Get-AgentHash $dest) -ne $op.before) { throw "Concurrent target change: $($op.path)" }
-            if($op.action -eq 'delete') { Remove-Item -LiteralPath $dest }
-            elseif($op.path -eq '.agents/managed.json') { Write-AgentJson $dest $plan.manifest -Root $Target }
-            else {
-                $source=Resolve-SafePath $Provider $op.source
-                if((Get-AgentHash $source) -ne $op.after) { throw "Concurrent source change: $($op.source)" }
-                [IO.Directory]::CreateDirectory((Split-Path -Parent $dest))|Out-Null
-                [IO.File]::Copy($source,$dest,$true)
+            if((Get-AgentHash $dest) -ne $op.before){throw "Concurrent target change: $($op.path)"}
+            if($op.action -eq 'delete'){
+                if($Operation -eq 'migrate' -and -not $checkedNew){
+                    $checkedNew=$true
+                    foreach($entry in $fresh.plan.operations|Where-Object { $_.source -and $_.after -ne 'missing' }){
+                        if((Get-AgentHash (Resolve-SafePath $Target $entry.path)) -ne $entry.after){throw 'New payload failed verification.'}
+                    }
+                }
+                Remove-Item -LiteralPath $dest
+            }else{
+                if($op.source){
+                    $src=$op.source
+                    if((Test-Path -LiteralPath (Join-Path $Provider 'plugin.json')) -and $src.StartsWith('.agents/skills/')){$src=$src.Substring(8)}
+                    $bytes=[IO.File]::ReadAllBytes((Resolve-SafePath $Provider $src))
+                }else{$bytes=$fresh.data[$op.path]}
+                if((Get-BytesHash $bytes) -ne $op.after){throw 'Source changed after review.'}
+                Write-AgentJson -Path $dest -Root $Target -Bytes $bytes -NoClobber:($op.before -eq 'missing')
+                if(-not $IsWindows){
+                    if($Operation -eq 'rollback'){
+                        $mode=($journal.entries|Where-Object path -eq $op.path).mode
+                        [IO.File]::SetUnixFileMode($dest,[IO.UnixFileMode]$mode)
+                    }elseif($op.path -eq '.agents/bin/agents'){[IO.File]::SetUnixFileMode($dest,[IO.UnixFileMode]493)}
+                }
             }
-            if((Get-AgentHash $dest) -ne $op.after) { throw "Post-write hash mismatch: $($op.path)" }
+            if((Get-AgentHash $dest) -ne $op.after){throw "Post-write mismatch: $($op.path)"}
         }
-        $journal.status='committed'
+        if($Operation -notin 'rollback','uninstall'){
+            $null=Assert-Consumer $Target
+            $null=[IO.Directory]::CreateDirectory((Resolve-SafePath $Target '.agents/memory/entries'))
+        }
+        $journal.status=if($Operation -eq 'rollback'){'rolled_back'}else{'committed'}
         Write-AgentJson $journalPath $journal -Root $Target
-        $null=Complete-AgentRun $Target $run.id
-        return @{status='committed';transaction_id=$id;artifact_id=$artifact.id;journal_path=$relative;plan_digest=$plan.plan_digest;changed_paths=@($changed|ForEach-Object path)}
-    } catch {
-        if($run) { $null=Complete-AgentRun $Target $run.id 'failed' }
+        if($run){$null=Complete-AgentRun $Target $run.id}
+        else{
+            $tree=Get-RuntimeFootprint $Target $backup.path
+            $backup.sha256=$tree.digest;$backup.items=$tree.items
+            Write-AgentJson (Get-RuntimePath $Target "ledger/artifacts/$($backup.id).json") $backup -Root $Target
+        }
+        Add-RuntimeEvent $Target $Id $journal.status @{operation=$Operation;plan_digest=$ExpectedDigest}
+        return @{status=$journal.status;transaction_id=$Id;artifact_id=$backup.id;plan_digest=$ExpectedDigest;changed_paths=@($ops|ForEach-Object path)}
+    }catch{
+        if($run -and (Read-AgentJson (Get-RuntimePath $Target "ledger/runs/$($run.id).json")).status -eq 'active'){$null=Complete-AgentRun $Target $run.id interrupted}
         throw
-    } finally { Exit-RuntimeLock $lock }
+    }finally{
+        $script:HoldingDeployLock=$false
+        Exit-RuntimeLock $lock
+    }
 }

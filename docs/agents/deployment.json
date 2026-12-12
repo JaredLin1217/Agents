@@ -1,200 +1,125 @@
 {
-  "schema_version": "agents-deployment/v5",
+  "schema_version": "agents-deployment/v6",
   "files": [
     {
       "source": "AGENTS.md",
-      "root-layout": "AGENTS.md",
-      "dot-agents-layout": "AGENTS.md"
-    },
-    {
-      "source": ".agents/skills/project-memory/SKILL.md",
-      "root-layout": ".agents/skills/project-memory/SKILL.md",
-      "dot-agents-layout": ".agents/skills/project-memory/SKILL.md"
-    },
-    {
-      "source": ".agents/skills/project-checkpoint/SKILL.md",
-      "root-layout": ".agents/skills/project-checkpoint/SKILL.md",
-      "dot-agents-layout": ".agents/skills/project-checkpoint/SKILL.md"
-    },
-    {
-      "source": "scripts/agent-core.ps1",
-      "root-layout": "scripts/agent-core.ps1",
-      "dot-agents-layout": ".agents/scripts/agent-core.ps1"
-    },
-    {
-      "source": "scripts/agent-checks.ps1",
-      "root-layout": "scripts/agent-checks.ps1",
-      "dot-agents-layout": ".agents/scripts/agent-checks.ps1"
-    },
-    {
-      "source": "scripts/validate.ps1",
-      "root-layout": "scripts/validate.ps1",
-      "dot-agents-layout": ".agents/scripts/validate.ps1"
-    },
-    {
-      "source": "scripts/resolve-agent-context.ps1",
-      "root-layout": "scripts/resolve-agent-context.ps1",
-      "dot-agents-layout": ".agents/scripts/resolve-agent-context.ps1"
-    },
-    {
-      "source": "scripts/project-memory.ps1",
-      "root-layout": "scripts/project-memory.ps1",
-      "dot-agents-layout": ".agents/scripts/project-memory.ps1"
-    },
-    {
-      "source": "scripts/task-state.ps1",
-      "root-layout": "scripts/task-state.ps1",
-      "dot-agents-layout": ".agents/scripts/task-state.ps1"
-    },
-    {
-      "source": "schemas/knowledge.schema.json",
-      "root-layout": "schemas/knowledge.schema.json",
-      "dot-agents-layout": ".agents/schemas/knowledge.schema.json"
-    },
-    {
-      "source": "schemas/task-state.schema.json",
-      "root-layout": "schemas/task-state.schema.json",
-      "dot-agents-layout": ".agents/schemas/task-state.schema.json"
-    },
-    {
-      "source": "schemas/managed.schema.json",
-      "root-layout": "schemas/managed.schema.json",
-      "dot-agents-layout": ".agents/schemas/managed.schema.json"
-    },
-    {
-      "source": "schemas/sources.schema.json",
-      "root-layout": "schemas/sources.schema.json",
-      "dot-agents-layout": ".agents/schemas/sources.schema.json"
-    },
-    {
-      "source": "schemas/project-decision.schema.json",
-      "root-layout": "schemas/project-decision.schema.json",
-      "dot-agents-layout": ".agents/schemas/project-decision.schema.json"
-    },
-    {
-      "source": "docs/agents/sources.json",
-      "root-layout": "docs/agents/sources.json",
-      "dot-agents-layout": ".agents/docs/agents/sources.json"
-    },
-    {
-      "source": "docs/runbooks/agents-operator-guide.md",
-      "root-layout": "docs/runbooks/agents-operator-guide.md",
-      "dot-agents-layout": ".agents/docs/runbooks/agents-operator-guide.md"
+      "path": "AGENTS.md"
     },
     {
       "source": ".agents/deploy-ignore",
-      "root-layout": ".agents/.gitignore",
-      "dot-agents-layout": ".agents/.gitignore"
+      "path": ".agents/.gitignore"
     },
     {
-      "dot-agents-layout": ".agents/skills/project-runtime/SKILL.md",
-      "root-layout": ".agents/skills/project-runtime/SKILL.md",
-      "source": ".agents/skills/project-runtime/SKILL.md"
+      "source": ".agents/skills/project-checkpoint/SKILL.md",
+      "path": ".agents/skills/project-checkpoint/SKILL.md"
     },
     {
-      "dot-agents-layout": ".agents/scripts/agent-runtime.ps1",
-      "root-layout": "scripts/agent-runtime.ps1",
-      "source": "scripts/agent-runtime.ps1"
+      "source": ".agents/skills/project-runtime/SKILL.md",
+      "path": ".agents/skills/project-runtime/SKILL.md"
     },
     {
-      "dot-agents-layout": ".agents/scripts/runtime-artifacts.ps1",
-      "root-layout": "scripts/runtime-artifacts.ps1",
-      "source": "scripts/runtime-artifacts.ps1"
-    },
-    {
-      "dot-agents-layout": ".agents/scripts/agent-memory.ps1",
-      "root-layout": "scripts/agent-memory.ps1",
-      "source": "scripts/agent-memory.ps1"
-    },
-    {
-      "dot-agents-layout": ".agents/scripts/agent-tasks.ps1",
-      "root-layout": "scripts/agent-tasks.ps1",
-      "source": "scripts/agent-tasks.ps1"
-    },
-    {
-      "dot-agents-layout": ".agents/scripts/project-hooks.ps1",
-      "root-layout": "scripts/project-hooks.ps1",
-      "source": "scripts/project-hooks.ps1"
-    },
-    {
-      "dot-agents-layout": ".agents/schemas/runtime-artifact.schema.json",
-      "root-layout": "schemas/runtime-artifact.schema.json",
-      "source": "schemas/runtime-artifact.schema.json"
-    },
-    {
-      "dot-agents-layout": ".agents/schemas/runtime-policy.schema.json",
-      "root-layout": "schemas/runtime-policy.schema.json",
-      "source": "schemas/runtime-policy.schema.json"
-    },
-    {
-      "dot-agents-layout": ".agents/schemas/validation-report.schema.json",
-      "root-layout": "schemas/validation-report.schema.json",
-      "source": "schemas/validation-report.schema.json"
-    },
-    {
-      "dot-agents-layout": ".agents/docs/agents/runtime-policy.json",
-      "root-layout": "docs/agents/runtime-policy.json",
-      "source": "docs/agents/runtime-policy.json"
-    },
-    {
-      "dot-agents-layout": ".agents/docs/templates/codex-hooks.json",
-      "root-layout": "docs/templates/codex-hooks.json",
-      "source": "docs/templates/codex-hooks.json"
-    },
-    {
-      "dot-agents-layout": ".agents/docs/templates/task-input.json",
-      "root-layout": "docs/templates/task-input.json",
-      "source": "docs/templates/task-input.json"
-    },
-    {
-      "dot-agents-layout": ".agents/docs/templates/knowledge-entry.json",
-      "root-layout": "docs/templates/knowledge-entry.json",
-      "source": "docs/templates/knowledge-entry.json"
-    },
-    {
-      "source": "scripts/agents.ps1",
-      "root-layout": "scripts/agents.ps1",
-      "dot-agents-layout": ".agents/scripts/agents.ps1"
-    },
-    {
-      "source": "scripts/migrate-v4-to-v5.ps1",
-      "root-layout": "scripts/migrate-v4-to-v5.ps1",
-      "dot-agents-layout": ".agents/scripts/migrate-v4-to-v5.ps1"
-    },
-    {
-      "source": "scripts/package-plugin.ps1",
-      "root-layout": "scripts/package-plugin.ps1",
-      "dot-agents-layout": ".agents/scripts/package-plugin.ps1"
-    },
-    {
-      "source": "schemas/plugin.schema.json",
-      "root-layout": "schemas/plugin.schema.json",
-      "dot-agents-layout": ".agents/schemas/plugin.schema.json"
+      "source": ".agents/skills/project-memory/SKILL.md",
+      "path": ".agents/skills/project-memory/SKILL.md"
     },
     {
       "source": "bin/agents",
-      "root-layout": "bin/agents",
-      "dot-agents-layout": ".agents/bin/agents"
+      "path": ".agents/bin/agents"
     },
     {
       "source": "bin/agents.cmd",
-      "root-layout": "bin/agents.cmd",
-      "dot-agents-layout": ".agents/bin/agents.cmd"
+      "path": ".agents/bin/agents.cmd"
     },
     {
-      "source": "docs/agents/decisions/2026-11-05-agents-5.0.json",
-      "root-layout": "docs/agents/decisions/2026-11-05-agents-5.0.json",
-      "dot-agents-layout": ".agents/docs/agents/decisions/2026-11-05-agents-5.0.json"
+      "source": "scripts/agents.ps1",
+      "path": ".agents/scripts/agents.ps1"
     },
     {
-      "source": "docs/reviews/agents-5.0-review-2026-11-05.md",
-      "root-layout": "docs/reviews/agents-5.0-review-2026-11-05.md",
-      "dot-agents-layout": ".agents/docs/reviews/agents-5.0-review-2026-11-05.md"
+      "source": "scripts/agent-core.ps1",
+      "path": ".agents/scripts/agent-core.ps1"
     },
     {
-      "source": "scripts/migrate-runtime-v4-to-v5.ps1",
-      "root-layout": "scripts/migrate-runtime-v4-to-v5.ps1",
-      "dot-agents-layout": ".agents/scripts/migrate-runtime-v4-to-v5.ps1"
+      "source": "scripts/agent-runtime.ps1",
+      "path": ".agents/scripts/agent-runtime.ps1"
+    },
+    {
+      "source": "scripts/runtime-artifacts.ps1",
+      "path": ".agents/scripts/runtime-artifacts.ps1"
+    },
+    {
+      "source": "scripts/agent-tasks.ps1",
+      "path": ".agents/scripts/agent-tasks.ps1"
+    },
+    {
+      "source": "scripts/agent-memory.ps1",
+      "path": ".agents/scripts/agent-memory.ps1"
+    },
+    {
+      "source": "scripts/agent-checks.ps1",
+      "path": ".agents/scripts/agent-checks.ps1"
+    },
+    {
+      "source": "scripts/agent-deployment.ps1",
+      "path": ".agents/scripts/agent-deployment.ps1"
+    },
+    {
+      "source": "scripts/project-hooks.ps1",
+      "path": ".agents/scripts/project-hooks.ps1"
+    },
+    {
+      "source": "scripts/agent-sources.ps1",
+      "path": ".agents/scripts/agent-sources.ps1"
+    },
+    {
+      "source": "schemas/knowledge.schema.json",
+      "path": ".agents/schemas/knowledge.schema.json"
+    },
+    {
+      "source": "schemas/managed.schema.json",
+      "path": ".agents/schemas/managed.schema.json"
+    },
+    {
+      "source": "schemas/runtime-artifact.schema.json",
+      "path": ".agents/schemas/runtime-artifact.schema.json"
+    },
+    {
+      "source": "schemas/runtime-policy.schema.json",
+      "path": ".agents/schemas/runtime-policy.schema.json"
+    },
+    {
+      "source": "schemas/sources.schema.json",
+      "path": ".agents/schemas/sources.schema.json"
+    },
+    {
+      "source": "schemas/task-state.schema.json",
+      "path": ".agents/schemas/task-state.schema.json"
+    },
+    {
+      "source": "schemas/validation-report.schema.json",
+      "path": ".agents/schemas/validation-report.schema.json"
+    },
+    {
+      "source": "schemas/config.schema.json",
+      "path": ".agents/schemas/config.schema.json"
+    },
+    {
+      "source": "docs/agents/runtime-policy.json",
+      "path": ".agents/docs/agents/runtime-policy.json"
+    },
+    {
+      "source": "docs/agents/sources.json",
+      "path": ".agents/docs/agents/sources.json"
+    },
+    {
+      "source": "docs/runbooks/agents-operator-guide.md",
+      "path": ".agents/docs/runbooks/agents-operator-guide.md"
+    },
+    {
+      "source": "docs/templates/knowledge-entry.json",
+      "path": ".agents/templates/knowledge-entry.json"
+    },
+    {
+      "source": "docs/templates/task-input.json",
+      "path": ".agents/templates/task-input.json"
     }
   ]
 }

@@ -1,0 +1,67 @@
+{
+  "schema_version": "agents-knowledge/v6",
+  "id": "M013-host-boundary",
+  "key": "host-settings",
+  "type": "fact",
+  "conclusion": "Keep mandatory project guidance in versioned files. Native recall supplements local knowledge. Respect managed and trusted configuration without pinning the host model.",
+  "scope": "Authority of host configuration and project guidance",
+  "modules": [
+    "rules",
+    "memory"
+  ],
+  "tags": [
+    "memory",
+    "configuration",
+    "official"
+  ],
+  "files": [
+    "docs/reviews/agents-6-review.md",
+    "docs/agents/sources.json"
+  ],
+  "sources": [
+    {
+      "checked_utc": "2026-12-12T01:22:08.5654908+00:00",
+      "url": "https://learn.chatgpt.com/docs/config-file/config-reference.md",
+      "locator": "Official configuration boundary and configuration controls",
+      "review_after_utc": "2027-03-12T01:22:08.5654908+00:00",
+      "content_sha256": "fdc619ddd6d628123180435ea2efb8093a251a58857b7b664384e91b5ddc8874",
+      "snapshot_path": "docs/reviews/agents-6-review.md",
+      "sha256": "9161a0f5db9e92a3d780394c3c4ed5f8e05d04aa1b06c27a82a44f9dce1f2c59",
+      "kind": "official_document"
+    },
+    {
+      "checked_utc": "2026-12-12T01:22:08.5654908+00:00",
+      "url": "https://learn.chatgpt.com/docs/customization/memories.md",
+      "locator": "Official memory boundary and configuration controls",
+      "review_after_utc": "2027-03-12T01:22:08.5654908+00:00",
+      "content_sha256": "1776e4e65a523214e7a3c428e57f002348c096f2eec6bf2fe5583d968cdc43a3",
+      "snapshot_path": "docs/reviews/agents-6-review.md",
+      "sha256": "9161a0f5db9e92a3d780394c3c4ed5f8e05d04aa1b06c27a82a44f9dce1f2c59",
+      "kind": "official_document"
+    }
+  ],
+  "verified_utc": "2026-12-12T01:22:08.5654908+00:00",
+  "verification": {
+    "reviewed_by": "Codex",
+    "result": "passed",
+    "summary": "Reviewed configuration and recall boundaries.",
+    "method": "Inspect official sources, local snapshot and exact hashes"
+  },
+  "freshness": {
+    "review_after_utc": "2027-03-12T01:22:08.5654908+00:00"
+  },
+  "status": "active",
+  "supersedes": [],
+  "retracts": [],
+  "sensitive": false,
+  "reusable": true,
+  "lineage": {
+    "sha256": "c134f015bdcda021a84965da42a554e5a6714c2142eadcb38b6b665419600a7f",
+    "supersedes": [
+      "M009-gpt-6-1-sol-api-boundary-v5-final"
+    ],
+    "id": "M010-gpt-6-1-sol-api-boundary-20261205",
+    "retracts": [],
+    "path": "docs/memory/entries/M010-gpt-6-1-sol-api-boundary-20261205.json"
+  }
+}

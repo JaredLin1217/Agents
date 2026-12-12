@@ -20,14 +20,17 @@
         "claims",
         "token_usage",
         "review_after_utc",
-        "receipt_sha256"
+        "receipt_sha256",
+        "packages",
+        "contract"
       ],
       "properties": {
         "schema_version": {
-          "const": "agents-runtime-evidence/v5"
+          "const": "agents-runtime-evidence/v6"
         },
         "workflow_version": {
-          "const": "5.0.0"
+          "type": "string",
+          "pattern": "^6\\.\\d+\\.\\d+$"
         },
         "source_commit": {
           "type": "string",
@@ -64,7 +67,8 @@
           "additionalProperties": false,
           "required": [
             "powershell",
-            "git"
+            "git",
+            "os"
           ],
           "properties": {
             "powershell": {
@@ -74,6 +78,9 @@
             "git": {
               "type": "string",
               "minLength": 1
+            },
+            "os": {
+              "type": "string"
             }
           }
         },
@@ -170,6 +177,28 @@
         "receipt_sha256": {
           "pattern": "^[a-f0-9]{64}$",
           "type": "string"
+        },
+        "packages": {
+          "additionalProperties": false,
+          "properties": {
+            "hooks": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            },
+            "plugin": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            }
+          },
+          "required": [
+            "plugin",
+            "hooks"
+          ],
+          "type": "object"
+        },
+        "contract": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
         }
       },
       "$schema": "https://json-schema.org/draft/2020-12/schema"

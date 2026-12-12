@@ -1,0 +1,287 @@
+{
+  "schemas/runtime-artifact.schema.json": {
+    "root": "schemas/runtime-artifact.schema.json",
+    "dot": ".agents/schemas/runtime-artifact.schema.json",
+    "blobs": [
+      "788a4e0fe62b38c3be21a96633c897f9e446b14e"
+    ]
+  },
+  "docs/templates/knowledge-entry.json": {
+    "root": "docs/templates/knowledge-entry.json",
+    "dot": ".agents/docs/templates/knowledge-entry.json",
+    "blobs": [
+      "1f52190b4364c40564f17aca1bf3dc8593b4f593"
+    ]
+  },
+  "docs/agents/decisions/2026-11-05-agents-5.0.json": {
+    "root": "docs/agents/decisions/2026-11-05-agents-5.0.json",
+    "dot": ".agents/docs/agents/decisions/2026-11-05-agents-5.0.json",
+    "blobs": [
+      "7b8f1775f8ced9cee917d72cb9eb574ad0eaa464"
+    ]
+  },
+  "scripts/resolve-agent-context.ps1": {
+    "root": "scripts/resolve-agent-context.ps1",
+    "dot": ".agents/scripts/resolve-agent-context.ps1",
+    "blobs": [
+      "2dfe76ff795f87157a34389b44786d6b60e93775"
+    ]
+  },
+  "AGENTS.md": {
+    "root": "AGENTS.md",
+    "dot": "AGENTS.md",
+    "blobs": [
+      "635d0066d15d30e419939fca686bcde6b6bcd1bf"
+    ]
+  },
+  ".agents/skills/project-memory/SKILL.md": {
+    "root": ".agents/skills/project-memory/SKILL.md",
+    "dot": ".agents/skills/project-memory/SKILL.md",
+    "blobs": [
+      "20861cad836a7acf47a63685f90ba240fe2d2989"
+    ]
+  },
+  ".agents/skills/project-runtime/SKILL.md": {
+    "root": ".agents/skills/project-runtime/SKILL.md",
+    "dot": ".agents/skills/project-runtime/SKILL.md",
+    "blobs": [
+      "161425bd5d446bc53b31fe39ecc2461084ec2c07"
+    ]
+  },
+  "schemas/knowledge.schema.json": {
+    "root": "schemas/knowledge.schema.json",
+    "dot": ".agents/schemas/knowledge.schema.json",
+    "blobs": [
+      "070e50e08cb805d4e6b6ec1ab324f4b2f0d5e5df"
+    ]
+  },
+  "schemas/runtime-policy.schema.json": {
+    "root": "schemas/runtime-policy.schema.json",
+    "dot": ".agents/schemas/runtime-policy.schema.json",
+    "blobs": [
+      "37b953708fe43c4f84c30cfac1893753dd740f1e"
+    ]
+  },
+  "scripts/agent-memory.ps1": {
+    "root": "scripts/agent-memory.ps1",
+    "dot": ".agents/scripts/agent-memory.ps1",
+    "blobs": [
+      "33bdf32633a098216734ef3826ceab439b0cc406"
+    ]
+  },
+  "docs/reviews/agents-5.0-review-2026-11-05.md": {
+    "root": "docs/reviews/agents-5.0-review-2026-11-05.md",
+    "dot": ".agents/docs/reviews/agents-5.0-review-2026-11-05.md",
+    "blobs": [
+      "76eb55163002ec3e2c2cb3db104b51f57cf1a5aa",
+      "43417f96c3e98467d31c0ace81b99372fb3daa5a",
+      "ad92d78114effb152daf4dc572041919c7f763a4"
+    ]
+  },
+  "scripts/package-plugin.ps1": {
+    "root": "scripts/package-plugin.ps1",
+    "dot": ".agents/scripts/package-plugin.ps1",
+    "blobs": [
+      "d34550415eff082086a9d778ecc254f001c901c4",
+      "9eb4d4a127771f012f468d55d25cd6168ebeb74c"
+    ]
+  },
+  "scripts/agent-runtime.ps1": {
+    "root": "scripts/agent-runtime.ps1",
+    "dot": ".agents/scripts/agent-runtime.ps1",
+    "blobs": [
+      "3121e264d63aef053107d73b38227691ca92e92f",
+      "a0a34b35173b818c5e3c69f25784a0691669fc6b"
+    ]
+  },
+  ".agents/deploy-ignore": {
+    "root": ".agents/.gitignore",
+    "dot": ".agents/.gitignore",
+    "blobs": [
+      "712f264ddd7cb83fb1f790ebe60e31d6cc9b7d60"
+    ]
+  },
+  "schemas/plugin.schema.json": {
+    "root": "schemas/plugin.schema.json",
+    "dot": ".agents/schemas/plugin.schema.json",
+    "blobs": [
+      "aa6738688b72dc9f169162a229b3c81ef6298a7e"
+    ]
+  },
+  ".agents/skills/project-checkpoint/SKILL.md": {
+    "root": ".agents/skills/project-checkpoint/SKILL.md",
+    "dot": ".agents/skills/project-checkpoint/SKILL.md",
+    "blobs": [
+      "f6f35b747e6464b050e12312cf175bbd1e4995be"
+    ]
+  },
+  "docs/templates/codex-hooks.json": {
+    "root": "docs/templates/codex-hooks.json",
+    "dot": ".agents/docs/templates/codex-hooks.json",
+    "blobs": [
+      "74d6d443549f4282c12fd611a050154cd79bf779"
+    ]
+  },
+  "docs/agents/sources.json": {
+    "root": "docs/agents/sources.json",
+    "dot": ".agents/docs/agents/sources.json",
+    "blobs": [
+      "40650d74ffadc920996371cced2a9619c6c1d61c",
+      "e10f7f6500a2ec48baa311a19433feaeb11330d6"
+    ]
+  },
+  "schemas/sources.schema.json": {
+    "root": "schemas/sources.schema.json",
+    "dot": ".agents/schemas/sources.schema.json",
+    "blobs": [
+      "a6faf1e515eb9c4e506b7dc734c54ff022bbcb30"
+    ]
+  },
+  "scripts/project-memory.ps1": {
+    "root": "scripts/project-memory.ps1",
+    "dot": ".agents/scripts/project-memory.ps1",
+    "blobs": [
+      "7ce198f7c3cdc078bef0d695bac479d518e5b0a1"
+    ]
+  },
+  "scripts/agent-core.ps1": {
+    "root": "scripts/agent-core.ps1",
+    "dot": ".agents/scripts/agent-core.ps1",
+    "blobs": [
+      "022a97f4e96282720db50e1cf337558ae430a9f3"
+    ]
+  },
+  "bin/agents.cmd": {
+    "root": "bin/agents.cmd",
+    "dot": ".agents/bin/agents.cmd",
+    "blobs": [
+      "d683a9fcd247aba0576fb5a6a05a0452da8d6484"
+    ]
+  },
+  "scripts/task-state.ps1": {
+    "root": "scripts/task-state.ps1",
+    "dot": ".agents/scripts/task-state.ps1",
+    "blobs": [
+      "e9616cf39d3141bb7f83cac274e8f904569f48d1"
+    ]
+  },
+  "scripts/migrate-v4-to-v5.ps1": {
+    "root": "scripts/migrate-v4-to-v5.ps1",
+    "dot": ".agents/scripts/migrate-v4-to-v5.ps1",
+    "blobs": [
+      "52f65b325f99a0aa7f1db1d5147f11f23a6decd5"
+    ]
+  },
+  "scripts/agent-checks.ps1": {
+    "root": "scripts/agent-checks.ps1",
+    "dot": ".agents/scripts/agent-checks.ps1",
+    "blobs": [
+      "c3c6dcc64914b1bbd3497ec87d6feed37b1928bc",
+      "900f870cf09fd56fa693aae42e354a542244b2aa",
+      "a1c95fad3186a067449d2b6bace058bb4bb03d98"
+    ]
+  },
+  "schemas/project-decision.schema.json": {
+    "root": "schemas/project-decision.schema.json",
+    "dot": ".agents/schemas/project-decision.schema.json",
+    "blobs": [
+      "a0742755adce79fee2b5d7a2078e40a76e6df63c"
+    ]
+  },
+  "docs/runbooks/agents-operator-guide.md": {
+    "root": "docs/runbooks/agents-operator-guide.md",
+    "dot": ".agents/docs/runbooks/agents-operator-guide.md",
+    "blobs": [
+      "c5c487d1355074cd68fe40418630dcc6613fe9b5",
+      "306c1ba2a1cef3b076101d0a048d73f0b9ddac5e"
+    ]
+  },
+  "schemas/managed.schema.json": {
+    "root": "schemas/managed.schema.json",
+    "dot": ".agents/schemas/managed.schema.json",
+    "blobs": [
+      "d90479897ae8118fb170762e3decf18ef259e884"
+    ]
+  },
+  "docs/agents/runtime-policy.json": {
+    "root": "docs/agents/runtime-policy.json",
+    "dot": ".agents/docs/agents/runtime-policy.json",
+    "blobs": [
+      "22237ab5823ef18f793df4fb473d5a3fdf959a84"
+    ]
+  },
+  "scripts/validate.ps1": {
+    "root": "scripts/validate.ps1",
+    "dot": ".agents/scripts/validate.ps1",
+    "blobs": [
+      "313ee4a388646e484d210ea200f355511aad82d7",
+      "812cd79d290e85ccb6777ca00a30a7a13f77d39a"
+    ]
+  },
+  "scripts/project-hooks.ps1": {
+    "root": "scripts/project-hooks.ps1",
+    "dot": ".agents/scripts/project-hooks.ps1",
+    "blobs": [
+      "085dfd5456796c10cd2a84d8bdfd8ee14863b524",
+      "ee965b977862054d42c024c9f2775c867e9cbf70"
+    ]
+  },
+  "schemas/validation-report.schema.json": {
+    "root": "schemas/validation-report.schema.json",
+    "dot": ".agents/schemas/validation-report.schema.json",
+    "blobs": [
+      "2bb5abdbef06b799299afab1d3283c4c7289abc8"
+    ]
+  },
+  "scripts/runtime-artifacts.ps1": {
+    "root": "scripts/runtime-artifacts.ps1",
+    "dot": ".agents/scripts/runtime-artifacts.ps1",
+    "blobs": [
+      "6beceb7a3bfb606f4ee5708c4c4c9892947136d9"
+    ]
+  },
+  "docs/templates/task-input.json": {
+    "root": "docs/templates/task-input.json",
+    "dot": ".agents/docs/templates/task-input.json",
+    "blobs": [
+      "be4ab3d73785fd134526e5cb6baa66ab95824d72"
+    ]
+  },
+  "scripts/migrate-runtime-v4-to-v5.ps1": {
+    "root": "scripts/migrate-runtime-v4-to-v5.ps1",
+    "dot": ".agents/scripts/migrate-runtime-v4-to-v5.ps1",
+    "blobs": [
+      "738d060455168341cf491e1aed78d5942a8d67b2"
+    ]
+  },
+  "schemas/task-state.schema.json": {
+    "root": "schemas/task-state.schema.json",
+    "dot": ".agents/schemas/task-state.schema.json",
+    "blobs": [
+      "fce9e7ba1519b9b69636ea2826517c0e0d94b2f0"
+    ]
+  },
+  "scripts/agents.ps1": {
+    "root": "scripts/agents.ps1",
+    "dot": ".agents/scripts/agents.ps1",
+    "blobs": [
+      "762886cb283d8d2f003383e426c3bb5284f060a0",
+      "dce450815f12cab6951e0917e7a8c000de08221a",
+      "be2be455c206973b081d61fde7c8687dd59602e0"
+    ]
+  },
+  "bin/agents": {
+    "root": "bin/agents",
+    "dot": ".agents/bin/agents",
+    "blobs": [
+      "ca91110732e173ef464fbbf404720c6a1ded4eaa"
+    ]
+  },
+  "scripts/agent-tasks.ps1": {
+    "root": "scripts/agent-tasks.ps1",
+    "dot": ".agents/scripts/agent-tasks.ps1",
+    "blobs": [
+      "760eeb5e15b9c31ecc0c9b1211ab71b6e28f8486"
+    ]
+  }
+}

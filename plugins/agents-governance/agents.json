@@ -1,0 +1,11 @@
+{
+  "schema_version": "agents-project/v6",
+  "version": "6.0.0",
+  "knowledge_directory": ".agents/memory/entries",
+  "runtime_directory": ".agents/runtime",
+  "release_evidence": "docs/evidence/releases/v6.0.0-runtime-evidence.json",
+  "cli": "scripts/agents.ps1",
+  "plugin": "plugins/agents-governance/plugin.json",
+  "layout": "dot-agents-layout",
+  "telemetry": "disabled"
+}

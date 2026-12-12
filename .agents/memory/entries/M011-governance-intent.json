@@ -1,0 +1,52 @@
+{
+  "schema_version": "agents-knowledge/v6",
+  "id": "M011-governance-intent",
+  "key": "semantic-intent-and-durable-language",
+  "type": "fact",
+  "conclusion": "Keep durable guidance in English and interpret user intent semantically; explicit authorization and current user requirements govern actions.",
+  "scope": "Durable guidance and explicit operation authorization",
+  "modules": [
+    "rules"
+  ],
+  "tags": [
+    "intent",
+    "delegation",
+    "English"
+  ],
+  "files": [
+    "AGENTS.md"
+  ],
+  "sources": [
+    {
+      "kind": "file_snapshot",
+      "path": "AGENTS.md",
+      "sha256": "1b8155436d86e9a7f5ea076bc27131cf877dbb02a3e8329214ff66d31d251423",
+      "commit": "36a83a5f70f4981480e08920e2e19e6b6ee3ff0f",
+      "locator": "Current purpose, authority and language rules"
+    }
+  ],
+  "verified_utc": "2026-12-12T01:19:15.2182141+00:00",
+  "verification": {
+    "summary": "Reviewed evidence and current policy for Agents 6.",
+    "result": "passed",
+    "reviewed_by": "Codex",
+    "method": "Inspect approved scope, current source and exact hashes"
+  },
+  "freshness": {
+    "review_after_utc": null
+  },
+  "status": "active",
+  "supersedes": [],
+  "retracts": [],
+  "sensitive": false,
+  "reusable": true,
+  "lineage": {
+    "sha256": "a159b9895778803773e9923ea72d9f3255884767c79afb6b5f599448cec71e9d",
+    "path": "docs/memory/entries/M005-semantic-intent-v5.json",
+    "id": "M005-semantic-intent-v5",
+    "retracts": [],
+    "supersedes": [
+      "M002-semantic-intent-v4"
+    ]
+  }
+}

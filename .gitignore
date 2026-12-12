@@ -5,7 +5,6 @@
 
 # Project-local runtime state, including all historical subdirectories
 .agents/runtime/
-.workflow/
 
 # Common local OS/editor noise
 .DS_Store

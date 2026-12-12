@@ -1,12 +1,14 @@
 ---
-name: agents-governance-onboarding
-description: Set up and inspect the Agents v5 governance package for a project without changing business files.
+name: onboarding
+description: Inspect a local project and prepare its first offline Agents Governance installation.
 ---
 
-# Agents governance onboarding
+# Install Agents
 
-Run `scripts/agents.ps1 doctor` and `scripts/agents.ps1 plan` first. Explain the
-root or dot-agents layout, local-only memory/runtime boundary, explicit v4
-migration, and the Changed versus Checkpoint validation cadence. Never enable
-hooks, promote knowledge, deploy files or clean runtime without an explicit user
-request and a reviewed plan.
+Use the plugin root two levels above this skill directory. Locate its
+scripts/agents.ps1 relative to this file. Never infer a user's cache path.
+Run doctor and deploy install -TargetPath <absolute Git root> -DryRun -Json.
+Explain the plan, conflicts and local data boundary. The CLI writes only after
+explicit authorization, with -Apply -ExpectedDigest <plan_digest>. Use deploy
+migrate for existing predecessor projects. Stop on unowned rules. After install
+use the target .agents/bin launcher. Hooks require separate trust review.

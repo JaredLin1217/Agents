@@ -19,12 +19,12 @@ function Resolve-SafePath {
     }
     $cursor = $full
     while ($cursor -and $cursor.Length -ge $rootFull.Length) {
-        if (Test-Path -LiteralPath $cursor) {
-            if ((Get-Item -Force -LiteralPath $cursor).Attributes -band [IO.FileAttributes]::ReparsePoint) {
+        if ([IO.File]::Exists($cursor) -or [IO.Directory]::Exists($cursor) -or [IO.FileInfo]::new($cursor).LinkTarget) {
+            if ([IO.File]::GetAttributes($cursor) -band [IO.FileAttributes]::ReparsePoint) {
                 throw "Linked paths are not supported: $Path"
             }
         }
-        $cursor = Split-Path -Parent $cursor
+        $cursor = [IO.Path]::GetDirectoryName($cursor)
     }
     return $full
 }
@@ -40,13 +40,36 @@ function Get-AgentRoot {
 }
 function Read-AgentJson {
     param([string]$Path, [string]$SchemaPath)
-    $text = Get-Content -LiteralPath $Path -Raw
+    $text = [IO.File]::ReadAllText($Path)
     if ($SchemaPath -and -not (Test-Json -Json $text -SchemaFile $SchemaPath -ErrorAction Stop)) {
         throw "Schema validation failed: $Path"
     }
+    return ConvertFrom-AgentJson $text
+}
+function ConvertFrom-AgentJson([string]$Text){
+    if($PSVersionTable.PSVersion -lt [version]'7.5'){
+        # Preserve exact timestamp strings on hosts predating ConvertFrom-Json -DateKind.
+        $reader=[Newtonsoft.Json.JsonTextReader]::new([IO.StringReader]::new($Text))
+        $reader.DateParseHandling=[Newtonsoft.Json.DateParseHandling]::None
+        try{return ConvertFrom-AgentToken ([Newtonsoft.Json.Linq.JToken]::ReadFrom($reader))}
+        finally{$reader.Close()}
+    }
     $options=@{InputObject=$text;AsHashtable=$true;Depth=80;ErrorAction='Stop'}
-    if((Get-Command ConvertFrom-Json).Parameters.ContainsKey('DateKind')) { $options.DateKind='String' }
+    if($PSVersionTable.PSVersion -ge [version]'7.5') { $options.DateKind='String' }
     return ConvertFrom-Json @options
+}
+function ConvertFrom-AgentToken($Token){
+    if($Token -is [Newtonsoft.Json.Linq.JObject]){
+        $data=[System.Management.Automation.OrderedHashtable]::new()
+        foreach($p in $Token.Properties()){$data[$p.Name]=ConvertFrom-AgentToken $p.Value}
+        return $data
+    }
+    if($Token -is [Newtonsoft.Json.Linq.JArray]){
+        $data=[Collections.Generic.List[object]]::new()
+        foreach($item in $Token){$data.Add((ConvertFrom-AgentToken $item))}
+        return ,$data.ToArray()
+    }
+    return $Token.Value
 }
 function Write-AgentJson {
     param([string]$Path, $Value, [switch]$NoClobber, [string]$Root,[byte[]]$Bytes)
@@ -58,18 +81,18 @@ function Write-AgentJson {
     $Root=[IO.Path]::GetFullPath($Root)
     $relative=[IO.Path]::GetRelativePath($Root,$Path).Replace('\','/')
     $null=Resolve-SafePath $Root $relative
-    $stageRoot=Resolve-SafePath $Root '.agents/runtime/state/staging'
-    $journalRoot=Resolve-SafePath $Root '.agents/runtime/ledger/writes'
+    $stageRoot=Resolve-SafePath $Root '.agents/runtime/state/v6/staging'
+    $journalRoot=Resolve-SafePath $Root '.agents/runtime/ledger/v6/writes'
     [IO.Directory]::CreateDirectory($stageRoot) | Out-Null
     [IO.Directory]::CreateDirectory($journalRoot) | Out-Null
     $id=[guid]::NewGuid().ToString('N')
-    $temp=Resolve-SafePath $Root ".agents/runtime/state/staging/$id.tmp"
+    $temp=Resolve-SafePath $Root ".agents/runtime/state/v6/staging/$id.tmp"
     $text=(($Value | ConvertTo-Json -Depth 80).Replace("`r`n","`n") + "`n")
     $raw=$PSBoundParameters.ContainsKey('Bytes')
     $digest=if($raw){[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($Bytes)).ToLowerInvariant()}else{Get-TextHash $text}
     # Immutable, flushed journal frames bootstrap atomic writes without recursively staging the journal itself.
-    $start=@{schema_version='agents-write/v5';id=$id;phase='started';destination=$relative;
-        staging=".agents/runtime/state/staging/$id.tmp";sha256=$digest;utc=[DateTimeOffset]::UtcNow.ToString('o')}
+    $start=@{schema_version='agents-write/v6';id=$id;phase='started';destination=$relative;
+        staging=".agents/runtime/state/v6/staging/$id.tmp";sha256=$digest;utc=[DateTimeOffset]::UtcNow.ToString('o')}
     Write-AgentJournalFrame (Join-Path $journalRoot "$id.start.json") $start
     $outcome='failed'
     try {
@@ -81,7 +104,7 @@ function Write-AgentJson {
     } finally {
         if (Test-Path -LiteralPath $temp) { $null=Resolve-SafePath $Root $start.staging; Remove-Item -LiteralPath $temp }
         Write-AgentJournalFrame (Join-Path $journalRoot "$id.end.json") @{
-            schema_version='agents-write/v5';id=$id;phase=$outcome;destination=$relative;sha256=$digest;
+            schema_version='agents-write/v6';id=$id;phase=$outcome;destination=$relative;sha256=$digest;
             staging_removed=$true;utc=[DateTimeOffset]::UtcNow.ToString('o')}
     }
 }
@@ -95,8 +118,11 @@ function Write-AgentJournalFrame {
 }
 function Get-AgentHash {
     param([string]$Path)
-    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return 'missing' }
-    return (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant()
+    if ([IO.Directory]::Exists($Path)) { throw "File expected: $Path" }
+    if (-not [IO.File]::Exists($Path)) { return 'missing' }
+    $stream=[IO.File]::OpenRead($Path)
+    try { return [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($stream)).ToLowerInvariant() }
+    finally { $stream.Dispose() }
 }
 function Get-TextHash {
     param([string]$Text)
@@ -131,29 +157,86 @@ function Get-AgentFiles {
 }
 function Get-SourceDigest {
     param([string]$Root, [string[]]$Paths)
-    $records = @($Paths | Sort-Object -Unique | ForEach-Object { "$_|$(Get-AgentHash (Resolve-SafePath $Root $_))" })
+    $sorted=[string[]]@($Paths | Select-Object -Unique)
+    [Array]::Sort($sorted,[StringComparer]::Ordinal)
+    $records = @($sorted | ForEach-Object {
+        $file=Resolve-SafePath $Root $_
+        $hash=Get-AgentHash $file
+        # Git stores historical JSON with LF even for the original mixed Windows checkout.
+        if($hash -ne 'missing' -and $_ -cmatch '^docs/memory/entries/[^/]+\.json$'){
+            $hash=Get-TextHash ([IO.File]::ReadAllText($file).Replace(([string][char]13+[char]10),[string][char]10))
+        }
+        "$_|$hash"
+    })
     return Get-TextHash ($records -join "`n")
 }
-function Get-AgentAsset {
-    param([string]$Root, [string]$Source)
-    $managed = Join-Path $Root '.agents/managed.json'
-    if (Test-Path -LiteralPath $managed) {
-        $match = @((Read-AgentJson $managed).files | Where-Object source -EQ $Source)
-        if ($match.Count -ne 1) { throw "Missing or ambiguous managed asset: $Source" }
-        return Resolve-SafePath $Root $match[0].path
+
+function Get-AgentAsset([string]$Root,[string]$Source) {
+    if(Test-Path -LiteralPath (Join-Path $Root '.agents/managed.json')) {
+        return Resolve-SafePath $Root ".agents/$Source"
     }
     return Resolve-SafePath $Root $Source
 }
-function Get-ProjectSettings {
-    param([string]$Root)
-    $settings = @{knowledge_directory='docs/memory/entries';runtime_directory='.agents/runtime';consumer_checks=@()}
-    $path = Join-Path $Root 'agents.json'
-    if (Test-Path -LiteralPath $path) {
-        $read = Read-AgentJson $path
-        foreach ($key in @($settings.Keys)) { if ($read.ContainsKey($key)) { $settings[$key] = $read[$key] } }
+function Get-ProjectSettings([string]$Root) {
+    $checks=@()
+    $config=Resolve-SafePath $Root '.agents/config.json'
+    if(Test-Path -LiteralPath $config) {
+        $settings=Read-AgentJson $config (Get-AgentAsset $Root 'schemas/config.schema.json')
+        $checks=@($settings.consumer_checks)
     }
-    if($settings.runtime_directory -ne '.agents/runtime' -or $settings.knowledge_directory -ne 'docs/memory/entries') {
-        throw 'Project state and knowledge paths are fixed protected boundaries.'
+    return @{knowledge_directory='.agents/memory/entries';runtime_directory='.agents/runtime';consumer_checks=$checks}
+}
+function Get-AgentRole([string]$Root) {
+    if(Test-Path -LiteralPath (Resolve-SafePath $Root '.agents/managed.json')) { return 'Consumer' }
+    if(Test-Path -LiteralPath (Resolve-SafePath $Root 'plugin.json')) { return 'Plugin' }
+    if(Test-Path -LiteralPath (Resolve-SafePath $Root 'agents.json')) { return 'Provider' }
+    throw 'No supported project. Use the installed plugin to preview deployment.'
+}
+function Get-AgentVersion([string]$Root) {
+    if((Get-AgentRole $Root) -eq 'Consumer') {
+        return (Read-AgentJson (Resolve-SafePath $Root '.agents/managed.json') (Get-AgentAsset $Root 'schemas/managed.schema.json')).version
     }
-    return $settings
+    return (Read-AgentJson (Resolve-SafePath $Root 'agents.json') (Get-AgentAsset $Root 'schemas/project.schema.json')).version
+}
+function Get-AgentIdentity([string]$Root) {
+    if(-not [IO.Directory]::Exists($Root)) {throw 'Project must be an existing directory.'}
+    $current=[IO.DirectoryInfo]::new([IO.Path]::GetFullPath($Root))
+    while($current) {
+        if($current.Attributes -band [IO.FileAttributes]::ReparsePoint) {throw 'Linked project path.'}
+        $current=$current.Parent
+    }
+    $gitRoot=[string](Invoke-AgentGit $Root @('rev-parse','--show-toplevel'))
+    $comparison=if($IsWindows){[StringComparison]::OrdinalIgnoreCase}else{[StringComparison]::Ordinal}
+    if(-not [string]::Equals([IO.Path]::GetFullPath($gitRoot),[IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($Root)),$comparison)) {
+        throw 'Target must be the Git worktree root.'
+    }
+    $head='unborn'
+    try {$head=[string](Invoke-AgentGit $Root @('rev-parse','--verify','HEAD'))} catch {
+        if(@(Invoke-AgentGit $Root @('rev-list','--all','--max-count=1')).Count){throw}
+    }
+    return [ordered]@{root=[IO.Path]::GetFullPath($Root);head=$head;index=(Get-TextHash ((Invoke-AgentGit $Root @('ls-files','--stage')) -join '|'))}
+}
+function Get-BytesHash([byte[]]$Bytes) {
+    return [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($Bytes)).ToLowerInvariant()
+}
+function Get-JsonBytes($Data) {
+    return ,([Text.Encoding]::UTF8.GetBytes((ConvertTo-AgentCanonicalJson $Data)+[char]10))
+}
+function Test-AgentAccess([string]$Root) {
+    $dir=if([IO.Directory]::Exists((Join-Path $Root '.agents'))){Resolve-SafePath $Root '.agents'}else{$Root}
+    if($IsWindows) {
+        $identity=[Security.Principal.WindowsIdentity]::GetCurrent()
+        $sids=@($identity.User.Value)+@($identity.Groups.Value)
+        $allowed=$false
+        foreach($rule in (Get-Acl -LiteralPath $dir).GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier])) {
+            if($rule.IdentityReference.Value -notin $sids -or ($rule.PropagationFlags -band [Security.AccessControl.PropagationFlags]::InheritOnly)){continue}
+            if([int]$rule.FileSystemRights -band 2) {
+                if($rule.AccessControlType -eq 'Deny'){return $false}
+                $allowed=$true
+            }
+        }
+        return $allowed
+    }
+    & /bin/test -w $dir
+    return ($LASTEXITCODE -eq 0)
 }

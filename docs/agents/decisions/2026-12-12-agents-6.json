@@ -1,0 +1,14 @@
+{
+  "schema_version": "agents-project-decision/v6",
+  "id": "governance-6",
+  "recorded_utc": "2026-12-12T00:00:00Z",
+  "source": "Explicit approval of the Agents 6.0.0 implementation plan on 2026-12-12",
+  "choices": [
+    "One .agents layout with explicit migration, preserved originals and protected existing rules",
+    "Independent offline plugin and separate trusted hook templates",
+    "Local verified knowledge, versioned tasks, audited retention and zero telemetry",
+    "Plan affected checks first and capture one full delivery checkpoint",
+    "Publish reviewed 6.0.0 artifacts on GitHub without upgrading external projects"
+  ],
+  "authority_boundary": "Historical decision only. Check current authorization for every action."
+}

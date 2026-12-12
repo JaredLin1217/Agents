@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "agents-governance",
-  "version": "5.0.0",
+  "version": "6.0.0",
   "description": "Portable project governance workflows for verified knowledge, task recovery, runtime lifecycle and owned deployment.",
   "author": {
     "name": "Yu-Jie, Lin"
@@ -9,11 +9,15 @@
   "homepage": "https://github.com/JaredLin1217/Agents",
   "repository": "https://github.com/JaredLin1217/Agents",
   "license": "Apache-2.0",
-  "keywords": ["project-governance", "memory", "checkpoint", "deployment", "Codex"],
-  "skills": "./skills/",
+  "keywords": [
+    "project-governance",
+    "memory",
+    "checkpoint",
+    "deployment",
+    "Codex"
+  ],
   "extensions": {
     "com.openai": {
-      "requires_local_executor": true,
       "onboardingSkill": "./skills/onboarding/SKILL.md",
       "interface": {
         "displayName": "Agents Governance",
@@ -21,7 +25,10 @@
         "longDescription": "Local-first project rules, immutable knowledge, revisioned tasks, runtime cleanup and owned deployment workflows for Codex.",
         "developerName": "Yu-Jie, Lin",
         "category": "Productivity",
-        "capabilities": ["Read", "Write"],
+        "capabilities": [
+          "Read",
+          "Write"
+        ],
         "websiteURL": "https://github.com/JaredLin1217/Agents",
         "brandColor": "#2563EB",
         "defaultPrompt": [

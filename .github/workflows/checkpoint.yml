@@ -2,39 +2,62 @@ name: checkpoint
 on:
   pull_request:
   push:
-    branches:
-      - main
-      - master
+    branches: [main]
 permissions:
   contents: read
+
 jobs:
-  platform-smoke:
-    name: platform smoke (${{ matrix.os }})
+  platforms:
+    name: Installation and recovery (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
         os: [windows-latest, ubuntu-latest, macos-latest]
+    defaults:
+      run:
+        shell: pwsh
     steps:
-      - name: Check out repository
-        uses: actions/checkout@v5
+      - uses: actions/checkout@v5
         with:
           fetch-depth: 0
-      - name: Check CLI and plan
-        shell: pwsh
+          persist-credentials: false
+      - name: Verify source, manifest and launchers
         run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
           pwsh --version
-          git --version
-          pwsh -NoProfile -File ./scripts/agents.ps1 doctor -Json
-          pwsh -NoProfile -File ./scripts/agents.ps1 plan -Json
-  provider-checkpoint:
-    name: provider checkpoint
-    runs-on: windows-latest
+          if ($IsWindows) { ./bin/agents.cmd doctor } else { ./bin/agents doctor }
+          pwsh -NoProfile -File scripts/agents.ps1 package check
+          pwsh -NoProfile -File scripts/agents.ps1 validate changed -Path 'AGENTS.md,docs/agents/sources.json,scripts/agents.ps1'
+      - name: Exercise a standalone ZIP, core commands, hooks and recovery
+        run: pwsh -NoProfile -File tests/test-workflow.ps1 -Suite platform
+      - name: Test both predecessor layouts
+        run: pwsh -NoProfile -File tests/test-workflow.ps1 -Suite migration
+      - name: Verify committed release candidate if supplied
+        if: github.event_name == 'push'
+        run: |
+          $project = Get-Content agents.json -Raw | ConvertFrom-Json
+          if (Test-Path -LiteralPath $project.release_evidence) {
+            $parent = git diff --name-only HEAD^ HEAD
+            if ($parent -contains $project.release_evidence) {
+              pwsh -NoProfile -File scripts/agents.ps1 release verify -RequireReleaseReady
+              exit $LASTEXITCODE
+            }
+          }
+  minimum:
+    name: PowerShell 7.4
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    container: mcr.microsoft.com/powershell:7.4-ubuntu-22.04
     steps:
-      - name: Check out repository
-        uses: actions/checkout@v5
+      - run: apt-get update -qq && apt-get install -y --no-install-recommends git ca-certificates
+      - uses: actions/checkout@v5
         with:
           fetch-depth: 0
-      - name: Run Agents workflow validation
-        shell: pwsh
-        run: pwsh -NoProfile -File ./scripts/agents.ps1 validate checkpoint -Json
+          persist-credentials: false
+      - run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          pwsh -NoProfile -File scripts/agents.ps1 package check
+          pwsh -NoProfile -File tests/test-workflow.ps1 -Suite core

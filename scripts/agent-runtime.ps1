@@ -5,6 +5,7 @@ function Get-RuntimeClock([Nullable[DateTimeOffset]]$Now) {
     return [DateTimeOffset]::UtcNow
 }
 function Get-RuntimePath([string]$Root,[string]$Path) {
+    if($Path -match '^(ledger|state)(/|$)') { $Path=$Path -replace '^(ledger|state)', '$1/v6' }
     return Resolve-SafePath $Root ".agents/runtime/$Path"
 }
 function Assert-RuntimeId([string]$Id) {
@@ -40,44 +41,60 @@ function Get-RuntimeFootprint([string]$Root,[string]$Path,[switch]$PathsOnly) {
             foreach($child in [IO.Directory]::EnumerateFileSystemEntries($current)) { $pending.Push($child) }
         } else { $records.Add([ordered]@{path=$relative;kind='file';sha256=$(if($PathsOnly){''}else{Get-AgentHash $current})}) }
     }
+    if($PathsOnly){return @{items=$records.ToArray()}}
     $items=@($records.ToArray()|Sort-Object { $_.path })
     return @{items=$items;digest=(Get-TextHash ($items|ConvertTo-Json -Depth 8 -Compress))}
 }
 function Test-RuntimeArtifactFootprint($Entry,$Footprint) {
-    if($Entry.sha256 -eq $Footprint.digest) { return $true }
-    # Older records hashed traversal order. Accept that order only when its
-    # recorded digest and every current path, kind and file hash still match.
-    $recorded=@(foreach($item in $Entry.items) {
-        [ordered]@{path=[string]$item.path;kind=[string]$item.kind;sha256=[string]$item.sha256}
-    })
-    if((Get-TextHash ($recorded|ConvertTo-Json -Depth 8 -Compress)) -ne $Entry.sha256) { return $false }
-    $canonical=@($recorded|Sort-Object { $_.path })
-    return (Get-TextHash ($canonical|ConvertTo-Json -Depth 8 -Compress)) -eq $Footprint.digest
+    if($Entry.sha256 -eq $Footprint.digest) {
+        if($Entry.schema_version -eq 'agents-artifact/v6'){
+            return (ConvertTo-AgentCanonicalJson $Entry.items) -ceq (ConvertTo-AgentCanonicalJson $Footprint.items)
+        }
+        return $true
+    }
+    return $false
 }
 function Read-RuntimeArtifacts([string]$Root) {
     $directory=Get-RuntimePath $Root 'ledger/artifacts'
     if(-not(Test-Path -LiteralPath $directory)) { return @() }
     $records=@(Get-ChildItem -LiteralPath $directory -File -Filter '*.json'|ForEach-Object {
         $relative=[IO.Path]::GetRelativePath($Root,$_.FullName).Replace('\','/')
-        Read-AgentJson (Resolve-SafePath $Root $relative) (Join-Path $PSScriptRoot '../schemas/runtime-artifact.schema.json')
+        $record=Read-AgentJson (Resolve-SafePath $Root $relative) (Join-Path $PSScriptRoot '../schemas/runtime-artifact.schema.json')
+        if($_.BaseName -cne $record.id) { throw 'Invalid artifact record name.' }
+        $record
     })
     if(@($records|Group-Object id|Where-Object Count -GT 1).Count) { throw 'Duplicate artifact IDs.' }
     foreach($entry in $records) {
         if($entry.path -notlike ".agents/runtime/runs/$($entry.run_id)/*") { throw 'Artifact outside its run.' }
-        $null=Resolve-SafePath $Root $entry.path
+        $full=Resolve-SafePath $Root $entry.path
+        if([IO.Path]::GetRelativePath($Root,$full).Replace('\','/') -cne $entry.path){throw 'Noncanonical artifact path.'}
+        $run=Read-AgentJson (Get-RuntimePath $Root "ledger/runs/$($entry.run_id).json")
+        if($run.id -cne $entry.run_id -or $run.path -cne ".agents/runtime/runs/$($entry.run_id)"){throw 'Missing run ownership.'}
+    }
+    $paths=@{}
+    foreach($entry in $records | Where-Object status -ne deleted){
+        if($paths.ContainsKey($entry.path)){throw 'Duplicate ownership.'}
+        $paths[$entry.path]=$true
+    }
+    foreach($path in $paths.Keys){
+        $parent=$path
+        while($parent.Contains('/')){
+            $parent=$parent.Substring(0,$parent.LastIndexOf('/'))
+            if($paths.ContainsKey($parent)){throw 'Overlapping registered artifacts.'}
+        }
     }
     return $records
 }
 function Add-RuntimeEvent([string]$Root,[string]$Id,[string]$Action,$Details) {
     Assert-RuntimeId $Id
     $path=Get-RuntimePath $Root "ledger/events/$([guid]::NewGuid().ToString('N')).json"
-    Write-AgentJson $path @{schema_version='agents-runtime-event/v5';id=$Id;action=$Action;utc=[DateTimeOffset]::UtcNow.ToString('o');details=$Details} -NoClobber -Root $Root
+    Write-AgentJson $path @{schema_version='agents-runtime-event/v6';id=$Id;action=$Action;utc=[DateTimeOffset]::UtcNow.ToString('o');details=$Details} -NoClobber -Root $Root
 }
 function New-AgentRun {
     param([string]$Root,[string]$Purpose,[string]$Creator='Agents',[string]$TaskId='', [Nullable[DateTimeOffset]]$Now)
     if(-not $Purpose) { throw 'Run purpose is required.' }
     $id='run-'+[guid]::NewGuid().ToString('N');$path=".agents/runtime/runs/$id"
-    $run=[ordered]@{schema_version='agents-run/v5';id=$id;path=$path;creator=$Creator;purpose=$Purpose;task_id=$TaskId;
+    $run=[ordered]@{schema_version='agents-run/v6';id=$id;path=$path;creator=$Creator;purpose=$Purpose;task_id=$TaskId;
         created_utc=(Get-RuntimeClock $Now).ToString('o');completed_utc=$null;status='active'}
     [IO.Directory]::CreateDirectory((Resolve-SafePath $Root $path))|Out-Null
     Write-AgentJson (Get-RuntimePath $Root "ledger/runs/$id.json") $run -NoClobber -Root $Root
@@ -87,6 +104,8 @@ function Register-AgentArtifact {
     param([string]$Root,[string]$RunId,[string]$Path,[ValidateSet('scratch','package','validation','task','backup')][string]$Category,
         [string]$Purpose,[string]$Creator='Agents',[string[]]$Dependencies=@(),[string[]]$RetainReasons=@(),[Nullable[DateTimeOffset]]$Now)
     Assert-RuntimeId $RunId
+    $registrationLock=Enter-RuntimeLock $Root
+    try {
     $run=Read-AgentJson (Get-RuntimePath $Root "ledger/runs/$RunId.json")
     if($run.status -ne 'active') { throw 'Only active runs accept new artifacts.' }
     if($run.id -ne $RunId -or $run.path -ne ".agents/runtime/runs/$RunId" -or $Path -notlike "$($run.path)/*") { throw 'Artifacts must be within their canonical run.' }
@@ -98,15 +117,17 @@ function Register-AgentArtifact {
     }
     foreach($dependency in $Dependencies) { if($dependency -notin (Get-AgentIds @($records|Where-Object status -NE 'deleted'))) { throw "Unknown or deleted dependency: $dependency" } }
     $full=Resolve-SafePath $Root $Path
-    if(-not(Test-Path -LiteralPath $full)) { [IO.Directory]::CreateDirectory($full)|Out-Null }
+    if(Test-Path -LiteralPath $full) { throw 'Register a new payload before creating content.' }
+    [IO.Directory]::CreateDirectory($full)|Out-Null
     $footprint=Get-RuntimeFootprint $Root $Path
-    $entry=[ordered]@{schema_version='agents-artifact/v5';id='artifact-'+[guid]::NewGuid().ToString('N');run_id=$RunId;task_id=$run.task_id;
+    $entry=[ordered]@{schema_version='agents-artifact/v6';id='artifact-'+[guid]::NewGuid().ToString('N');run_id=$RunId;task_id=$run.task_id;
         creator=$Creator;purpose=$Purpose;category=$Category;path=$Path;created_utc=(Get-RuntimeClock $Now).ToString('o');
         completed_utc=$null;expires_utc=$null;status='active';sha256=$footprint.digest;items=$footprint.items;
         dependencies=@($Dependencies);retain_reasons=@($RetainReasons);deleted_utc=$null}
     Write-AgentJson (Get-RuntimePath $Root "ledger/artifacts/$($entry.id).json") $entry -NoClobber -Root $Root
     Add-RuntimeEvent $Root $entry.id 'registered' @{path=$Path;purpose=$Purpose}
     return $entry
+    } finally {Exit-RuntimeLock $registrationLock}
 }
 function Complete-AgentRun {
     param([string]$Root,[string]$RunId,[ValidateSet('completed','failed','interrupted')][string]$Status='completed',[Nullable[DateTimeOffset]]$Now)
@@ -154,10 +175,44 @@ function Retire-AgentArtifact {
     } finally { Exit-RuntimeLock $lock }
 }
 function Get-RuntimeInventory([string]$Root,[switch]$Expand) {
-    $runtime=Get-RuntimePath $Root '.'
+    $runtime=Get-RuntimePath $Root '.';$prior=@{}
     $records=@(Read-RuntimeArtifacts $Root);$unknown=[Collections.Generic.List[string]]::new();$issues=[Collections.Generic.List[string]]::new()
     if(Test-Path -LiteralPath $runtime) {
-        try { $items=(Get-RuntimeFootprint $Root '.agents/runtime' -PathsOnly).items } catch { $issues.Add($_.Exception.Message);$items=@() }
+        $items=@()
+        $archive=Get-RuntimePath $Root 'state/archive.json'
+        $prior=@{}
+        if(Test-Path -LiteralPath $archive){
+            $prior=Read-AgentJson $archive
+            if($prior.schema_version -ne 'agents-archive/v6'){throw 'Unknown archive format.'}
+        }
+        $frozen=@{}
+        if($prior.Count){foreach($id in $prior.runs){$frozen[$id]=$true}}
+        try {
+            foreach($section in 'ledger/v6','state/v6'){
+                if(Test-Path -LiteralPath (Resolve-SafePath $Root ".agents/runtime/$section")){
+                    $items+=(Get-RuntimeFootprint $Root ".agents/runtime/$section" -PathsOnly).items
+                }
+            }
+            $items+=@(foreach($node in Get-ChildItem -LiteralPath $runtime -Force) {
+                $null=Resolve-SafePath $Root ".agents/runtime/$($node.Name)"
+                if($node.Name -notin @('runs','ledger','state') -and (-not $prior.Count -or $node.Name -notin $prior.extra)){$unknown.Add($node.Name)}
+                if($node.Name -in @('ledger','state')){
+                    foreach($part in Get-ChildItem -Force -LiteralPath $node.FullName) {
+                        if($part.Name -eq 'v6'){continue}
+                        $name="$($node.Name)/$($part.Name)"
+                        $null=Resolve-SafePath $Root ".agents/runtime/$name"
+                        if(-not $prior.Count -or $name -notin $prior.extra){$unknown.Add($name)}
+                    }
+                }
+            })
+            $items+=@(foreach($child in Get-ChildItem -Force -LiteralPath (Get-RuntimePath $Root 'runs') -ErrorAction SilentlyContinue) {
+                $relative=".agents/runtime/runs/$($child.Name)"
+                $null=Resolve-SafePath $Root $relative
+                if($frozen.ContainsKey($child.Name)){continue}
+                if($child.Name -notmatch '^run-[a-f0-9]{32}$' -or -not(Test-Path -LiteralPath (Get-RuntimePath $Root "ledger/runs/$($child.Name).json"))){$unknown.Add($relative);continue}
+                (Get-RuntimeFootprint $Root $relative -PathsOnly).items
+            })
+        } catch { $issues.Add($_.Exception.Message);$items=@() }
         $owners=@{}
         foreach($record in $records) {
             if($record.status -eq 'deleted') { continue }
@@ -166,7 +221,7 @@ function Get-RuntimeInventory([string]$Root,[switch]$Expand) {
         }
         foreach($item in $items) {
             $p=$item.path
-            if($item.kind -eq 'file' -and $p -match '^\.agents/runtime/(ledger/(artifacts/artifact-[a-f0-9]{32}\.json|runs/run-[a-f0-9]{32}\.json|events/[a-f0-9]{32}\.json|writes/[a-f0-9]{32}\.(start|end)\.json|deployments/deploy-[a-f0-9]{32}\.json)|state/(tasks/[A-Za-z0-9_-]+\.json|hooks/[a-f0-9]{64}\.json|staging/[a-f0-9]{32}\.tmp|locks/[A-Za-z0-9_-]+\.lock|memory-index\.json))$') { continue }
+            if($item.kind -eq 'file' -and $p -match '^\.agents/runtime/(ledger/v6/(artifacts/artifact-[a-f0-9]{32}\.json|runs/run-[a-f0-9]{32}\.json|events/[a-f0-9]{32}\.json|writes/[a-f0-9]{32}\.(start|end)\.json|deployments/deploy-[a-f0-9]{32}\.json)|state/v6/(tasks/[A-Za-z0-9_-]+\.json|hooks/[a-f0-9]{64}\.json|staging/[a-f0-9]{32}\.tmp|locks/[A-Za-z0-9_-]+\.lock|(memory-index|task-index|archive)\.json))$') { continue }
             $covered=$false
             if($p -match '^\.agents/runtime/runs/([^/]+)/') {
                 $runId=$Matches[1]
@@ -187,11 +242,11 @@ function Get-RuntimeInventory([string]$Root,[switch]$Expand) {
         $summary=[ordered]@{};foreach($key in @('id','run_id','task_id','creator','purpose','category','path','created_utc','completed_utc','expires_utc','status','sha256','dependencies','retain_reasons','deleted_utc')) { $summary[$key]=$record[$key] }
         $summary['item_count']=$record.items.Count;$summary
     }})
-    return @{artifacts=@($listed);unknown=@($unknown.ToArray());issues=@($issues.ToArray());
+    return @{archive=$(if($prior.Count){$prior.summary}else{$null});artifacts=@($listed);unknown=@($unknown.ToArray());issues=@($issues.ToArray());
         excluded_controls=@('Git metadata','Codex native state','unregistered external tool caches')}
 }
 function Get-RuntimeCleanupPlan {
-    param([string]$Root,[Nullable[DateTimeOffset]]$Now,[switch]$IgnoreRuntimeLock)
+    param([string]$Root,[Nullable[DateTimeOffset]]$Now,[switch]$IgnoreRuntimeLock,[string]$Id)
     $clock=Get-RuntimeClock $Now;$inventory=Get-RuntimeInventory $Root -Expand
     $blocked=[Collections.Generic.List[string]]::new();foreach($x in @($inventory.unknown)+@($inventory.issues)) { $blocked.Add($x) }
     $locks=Get-RuntimePath $Root 'state/locks'
@@ -199,10 +254,16 @@ function Get-RuntimeCleanupPlan {
         foreach($file in Get-ChildItem -LiteralPath $locks -File) { if($file.Name -ne 'runtime.lock' -or -not $IgnoreRuntimeLock) { $blocked.Add("Active or interrupted lock: $($file.Name)") } }
     }
     foreach($file in Get-ChildItem -LiteralPath (Get-RuntimePath $Root 'state/staging') -Filter '*.tmp' -File -ErrorAction SilentlyContinue) { $blocked.Add("Unreconciled staging: $($file.Name)") }
-    $entries=@($inventory.artifacts);$candidates=[Collections.Generic.List[object]]::new()
-    foreach($entry in $entries|Where-Object { $_.status -eq 'completed' -and $_.expires_utc -and -not $_.retain_reasons.Count }) {
-        if($clock -lt [DateTimeOffset]::Parse($entry.expires_utc)) { continue }
-        if(@($entries|Where-Object { $_.status -ne 'deleted' -and $_.id -ne $entry.id -and $entry.id -in $_.dependencies }).Count) { continue }
+    $excluded=[Collections.Generic.List[object]]::new()
+    $entries=@($inventory.artifacts)
+    if($Id -and $Id -notin @($entries|ForEach-Object id)){throw 'Unknown artifact ID.'}
+    $candidates=[Collections.Generic.List[object]]::new()
+    foreach($entry in $entries){
+        if(($Id -and $Id -ne $entry.id) -or $entry.status -eq 'deleted'){continue}
+        $why=if($entry.status -ne 'completed' -or $entry.retain_reasons.Count -or -not $entry.expires_utc){"protected $($entry.status)"}
+            elseif($clock -lt [DateTimeOffset]::Parse($entry.expires_utc)){'not expired'}
+            elseif(@($entries|Where-Object { $_.status -ne 'deleted' -and $entry.id -in $_.dependencies }).Count){'required dependency'}
+        if($why){$excluded.Add(@{id=$entry.id;reason=$why});continue}
         try {
             $footprint=Get-RuntimeFootprint $Root $entry.path
             if(-not(Test-RuntimeArtifactFootprint $entry $footprint)) { throw "Changed or unknown artifact content: $($entry.id)" }
@@ -217,10 +278,10 @@ function Get-RuntimeCleanupPlan {
                 }
             }
             $candidates.Add(@{id=$entry.id;path=$entry.path;sha256=$entry.sha256;record_sha256=(Get-AgentHash (Get-RuntimePath $Root "ledger/artifacts/$($entry.id).json"));state_pointers=$pointers})
-        } catch { $blocked.Add($_.Exception.Message) }
+        } catch { $excluded.Add(@{id=$entry.id;reason=$_.Exception.Message}) }
     }
-    $plan=[ordered]@{schema_version='agents-cleanup-plan/v5';root=[IO.Path]::GetFullPath($Root);as_of_utc=$clock.ToString('o');
-        candidates=@($candidates.ToArray()|Sort-Object { $_.id });blocked=@($blocked.ToArray()|Sort-Object -Unique)}
+    $plan=[ordered]@{schema_version='agents-cleanup-plan/v6';root=[IO.Path]::GetFullPath($Root);as_of_utc=$clock.ToString('o');
+        id=$Id;excluded=@($excluded.ToArray()|Sort-Object { $_.id });candidates=@($candidates.ToArray()|Sort-Object { $_.id });blocked=@($blocked.ToArray()|Sort-Object -Unique)}
     $plan['digest']=Get-TextHash (ConvertTo-AgentCanonicalJson $plan)
     return $plan
 }
@@ -228,11 +289,11 @@ function Invoke-RuntimeCleanup {
     param([string]$Root,$Plan,[string]$ExpectedDigest,[Nullable[DateTimeOffset]]$Now)
     if(-not $ExpectedDigest -or $ExpectedDigest -ne $Plan.digest) { throw 'Cleanup requires the preview digest.' }
     if($Plan.root -ne [IO.Path]::GetFullPath($Root)) { throw 'Cleanup root differs from preview.' }
-    $payload=[ordered]@{};foreach($k in @('schema_version','root','as_of_utc','candidates','blocked')) { $payload[$k]=$Plan[$k] }
+    $payload=[ordered]@{};foreach($k in @('schema_version','root','as_of_utc','id','excluded','candidates','blocked')) { $payload[$k]=$Plan[$k] }
     if((Get-TextHash (ConvertTo-AgentCanonicalJson $payload)) -ne $ExpectedDigest) { throw 'Cleanup plan was altered.' }
     $lock=Enter-RuntimeLock $Root
     try {
-        $fresh=Get-RuntimeCleanupPlan $Root ([DateTimeOffset]::Parse($Plan.as_of_utc)) -IgnoreRuntimeLock
+        $fresh=Get-RuntimeCleanupPlan $Root ([DateTimeOffset]::Parse($Plan.as_of_utc)) -IgnoreRuntimeLock -Id $Plan.id
         if($fresh.digest -ne $ExpectedDigest -or $fresh.blocked.Count) { throw "Cleanup preview no longer safe: $($fresh.blocked -join '; ')" }
         $clock=Get-RuntimeClock $Now
         if($clock -lt [DateTimeOffset]::Parse($Plan.as_of_utc)) { throw 'Cleanup clock precedes preview.' }
@@ -244,14 +305,17 @@ function Invoke-RuntimeCleanup {
         }
         foreach($candidate in $fresh.candidates) {
             $recordPath=Get-RuntimePath $Root "ledger/artifacts/$($candidate.id).json";$entry=Read-AgentJson $recordPath
+            if((Get-AgentHash $recordPath) -ne $candidate.record_sha256){throw 'Ownership changed.'}
+            if(@(Get-ChildItem -File -LiteralPath (Get-RuntimePath $Root 'state/locks')|Where-Object Name -ne 'runtime.lock').Count){throw 'Concurrent lock.'}
+            if(@(Read-RuntimeArtifacts $Root|Where-Object { $_.status -ne 'deleted' -and $entry.id -in $_.dependencies }).Count){throw 'Artifact acquired a dependency.'}
             $full=Resolve-SafePath $Root $entry.path
             if(-not(Test-RuntimeArtifactFootprint $entry (Get-RuntimeFootprint $Root $entry.path))) { throw 'Concurrent artifact change; remaining payloads preserved.' }
             Add-RuntimeEvent $Root $entry.id 'delete-started' @{path=$entry.path;sha256=$entry.sha256;plan_digest=$ExpectedDigest}
             # The footprint proves every child, including directories, is owned and not a link.
-            Remove-Item -LiteralPath $full -Recurse -Force
+            Remove-OwnedPayload $Root $entry.path $entry.items
             foreach($pointer in $candidate.state_pointers) {
                 $pointerFull=Resolve-SafePath $Root $pointer.path
-                if($pointer.path -notmatch '^\.agents/runtime/state/tasks/[A-Za-z0-9_-]+\.json$' -or (Get-AgentHash $pointerFull) -ne $pointer.sha256) { throw 'Task pointer changed after payload removal; reconcile before resuming.' }
+                if($pointer.path -notmatch '^\.agents/runtime/state/v6/tasks/[A-Za-z0-9_-]+\.json$' -or (Get-AgentHash $pointerFull) -ne $pointer.sha256) { throw 'Task pointer changed after payload removal; reconcile before resuming.' }
                 Remove-Item -LiteralPath $pointerFull
             }
             $entry.status='deleted';$entry.deleted_utc=$clock.ToString('o');$entry.items=@()
@@ -263,37 +327,26 @@ function Invoke-RuntimeCleanup {
                 Add-RuntimeEvent $Root $entry.run_id 'empty-run-removed' @{path=".agents/runtime/runs/$($entry.run_id)"}
             }
         }
-        return @{deleted=@($fresh.candidates.id);plan_digest=$ExpectedDigest}
+        return @{deleted=@($fresh.candidates|ForEach-Object id);plan_digest=$ExpectedDigest}
     } finally { Exit-RuntimeLock $lock }
 }
 function Invoke-AgentChild {
     param([string]$Root,[string]$RunId,[scriptblock]$Action)
     $relative=".agents/runtime/runs/$RunId/child-temp-$([guid]::NewGuid().ToString('N'))"
     $temp=Resolve-SafePath $Root $relative
-    [IO.Directory]::CreateDirectory($temp)|Out-Null
     $artifact=Register-AgentArtifact $Root $RunId $relative 'scratch' 'Supported subprocess temporary files'
     $old=@{TEMP=$env:TEMP;TMP=$env:TMP;TMPDIR=$env:TMPDIR;AGENTS_RUN_ID=$env:AGENTS_RUN_ID}
     try { $env:TEMP=$temp;$env:TMP=$temp;$env:TMPDIR=$temp;$env:AGENTS_RUN_ID=$RunId; & $Action }
     finally { foreach($key in $old.Keys) { [Environment]::SetEnvironmentVariable($key,$old[$key],'Process') } }
 }
-function Get-LegacyPackageProof([string]$Root,$Manifest) {
-    # Manifest hashes alone are not origin proof. Require a complete catalog from a known local source commit.
-    foreach($commit in Invoke-AgentGit $Root @('log','-100','--format=%H')) {
-        try {
-            $project=((Invoke-AgentGit $Root @('show',"${commit}:agents.json")) -join "`n")|ConvertFrom-Json -AsHashtable
-            if($project.version -ne $Manifest.version) { continue }
-            $catalog=((Invoke-AgentGit $Root @('show',"${commit}:docs/agents/deployment.json")) -join "`n")|ConvertFrom-Json -AsHashtable
-            if($catalog.files.Count -ne $Manifest.files.Count) { continue }
-            $matched=$true
-            foreach($file in $Manifest.files) {
-                $null=Resolve-SafePath $Root $file.source
-                $source=@($catalog.files|Where-Object source -EQ $file.source)
-                if($source.Count -ne 1 -or $source[0][$Manifest.layout] -ne $file.path) { $matched=$false;break }
-                $text=(Invoke-AgentGit $Root @('show',"${commit}:$($file.source)")) -join "`n"
-                if((Get-TextHash ($text+"`n")) -ne $file.sha256) { $matched=$false;break }
-            }
-            if($matched) { return $commit }
-        } catch { continue }
+function Remove-OwnedPayload([string]$Root,[string]$Path,$Items){
+    $boundary=Resolve-SafePath $Root $Path
+    if($Path -notmatch '^\.agents/runtime/runs/run-[a-f0-9]{32}/'){throw 'Invalid removal boundary.'}
+    foreach($item in $Items | Sort-Object { $_.path.Length } -Descending){
+        if($item.path -cne $Path -and -not $item.path.StartsWith($Path+'/',[StringComparison]::Ordinal)){throw 'Invalid child.'}
+        $full=Resolve-SafePath $Root $item.path
+        if($item.kind -eq 'directory'){[IO.Directory]::Delete($full,$false)}
+        elseif((Get-AgentHash $full) -eq $item.sha256){Remove-Item -LiteralPath $full -Force}
+        else{throw 'Changed child preserved.'}
     }
-    throw 'No complete matching source commit proves this legacy package; preserve it for review.'
 }

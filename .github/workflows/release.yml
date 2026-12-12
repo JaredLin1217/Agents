@@ -1,0 +1,84 @@
+name: Publish Agents
+on:
+  push:
+    tags: ['v6.*']
+permissions:
+  contents: read
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  verify:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check CI, tag, source, evidence and both archive hashes
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $gate = pwsh -NoProfile -File scripts/agents.ps1 release verify -RequireReleaseReady | ConvertFrom-Json
+          if (!$gate.release_ready -or $env:GITHUB_REF_NAME -cne "v$($gate.version)" -or $gate.commit -ne (git rev-parse HEAD)) { throw 'Wrong ref or evidence' }
+          $runs = gh api "repos/$env:GITHUB_REPOSITORY/actions/workflows/checkpoint.yml/runs?event=push&head_sha=$($gate.commit)" | ConvertFrom-Json
+          $latest = $runs.workflow_runs | Where-Object head_branch -eq 'main' | Sort-Object run_number -Descending | Select-Object -First 1
+          if ($latest.conclusion -ne 'success') { throw 'Required platform verification missing' }
+          $p = pwsh -NoProfile -File scripts/agents.ps1 package | ConvertFrom-Json
+          if ($p.artifacts.Count -ne 2 -or $p.artifacts[0].sha256 -cne $gate.packages.plugin -or $p.artifacts[1].sha256 -cne $gate.packages.hooks) { throw 'Package verification failed' }
+          $out = Join-Path $env:RUNNER_TEMP 'release'
+          $null = New-Item -ItemType Directory -Path $out
+          Copy-Item -Path "$($p.path)/*" -Destination $out
+          Copy-Item -LiteralPath @('CHANGELOG.md','docs/runbooks/migration.md','docs/runbooks/rollback.md','docs/compatibility.md',$gate.evidence) -Destination $out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: verified-release
+          path: ${{ runner.temp }}/release/
+          if-no-files-found: error
+          retention-days: 7
+  publish:
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: verified-release
+          path: candidate
+      - name: Verify the draft before publishing
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          tag="$GITHUB_REF_NAME"
+          [[ "$tag" =~ ^v6\.[0-9]+\.[0-9]+$ ]]
+          version="${tag#v}"
+          cd candidate
+          assets=("agents-governance-$version.zip" "agents-governance-$version.sha256" "agents-hooks-$version.zip" "agents-hooks-$version.sha256" CHANGELOG.md migration.md rollback.md compatibility.md "$tag-runtime-evidence.json")
+          test "$(find . -maxdepth 1 -type f | wc -l)" -eq "${#assets[@]}"
+          for file in "${assets[@]}"; do test -s "$file"; done
+          sha256sum --check ./*.sha256
+          gh release create "$tag" --verify-tag --draft --title "Agents $version" --notes-file CHANGELOG.md "${assets[@]}"
+          id="$(gh release view "$tag" --json databaseId,isDraft --jq 'select(.isDraft) | .databaseId')"
+          test -n "$id"
+          gh api "repos/$GH_REPO/releases/$id/assets" > ../assets.json
+          test "$(jq length ../assets.json)" -eq "${#assets[@]}"
+          for file in "${assets[@]}"; do
+            asset="$(jq -er --arg n "$file" '.[] | select(.name == $n and .state == "uploaded") | .id' ../assets.json)"
+            gh api -H 'Accept: application/octet-stream' "repos/$GH_REPO/releases/assets/$asset" > ../received
+            cmp -- "$file" ../received
+          done
+          gh release edit "$tag" --draft=false --latest
+          gh release view "$tag" --json url,isDraft,tagName

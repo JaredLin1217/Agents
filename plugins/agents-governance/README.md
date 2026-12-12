@@ -1,11 +1,9 @@
-# Agents Governance plugin
+# Agents Governance
 
-This local-first plugin packages the Agents v5 planning, checkpoint, memory,
-runtime and migration skills. The v4 migration schema is bundled under
-`migrations/v4` so an extracted plugin can perform its dry-run and guarded
-upgrade without reaching back into the source repository. It contains no MCP
-server, telemetry, secret, transcript or lifecycle hook. Hooks remain a
-separate opt-in template and need native trust review.
-
-The packaged scripts require PowerShell 7.4 or newer and Git. Run the onboarding
-skill or `scripts/agents.ps1 doctor` before changing a Consumer.
+Run the onboarding skill in a local Git checkout with PowerShell 7.4 or later.
+Use the installation's scripts/agents.ps1 and specify the target explicitly.
+This package contains the CLI, deployment payload, migration reader and schemas.
+It works offline after installation. It never sends telemetry, configures hooks
+or needs a secret. Keep runtime, transcripts and private data out of exports.
+See docs/runbooks/agents-operator-guide.md for transaction and recovery steps.
+Apache-2.0. See LICENSE and NOTICE.

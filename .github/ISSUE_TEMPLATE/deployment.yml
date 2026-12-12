@@ -7,22 +7,12 @@ body:
     attributes:
       value: |
         Sanitize target paths and outputs when needed. Do not include secrets, private target app code, `.codex/*`, or `.agents/runtime/*` content.
-  - type: dropdown
-    id: layout
-    attributes:
-      label: Deployment layout
-      options:
-        - auto
-        - root-layout
-        - dot-agents-layout
-    validations:
-      required: true
   - type: textarea
     id: command
     attributes:
       label: Command
       description: Paste the sanitized command you ran.
-      placeholder: .\scripts\deploy-agents-workflow.ps1 -TargetPath "D:\target\repo" -LayoutProfile auto -DryRun
+      placeholder: agents deploy install -TargetPath ./sample -DryRun
     validations:
       required: true
   - type: textarea
@@ -32,12 +22,6 @@ body:
       description: Paste sanitized dry-run output.
     validations:
       required: true
-  - type: textarea
-    id: target_layout
-    attributes:
-      label: Target layout
-      description: Which layout did the script detect?
-      placeholder: root-layout or dot-agents-layout
   - type: textarea
     id: problem
     attributes:
