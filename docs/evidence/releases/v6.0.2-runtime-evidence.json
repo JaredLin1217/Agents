@@ -1,0 +1,197 @@
+{
+  "schema_version": "agents-runtime-evidence/v6",
+  "workflow_version": "6.0.2",
+  "source_commit": "5bf1f2468d8d283ae940e7cf98fdd320fdbf68b5",
+  "validated_content_digest": "0cdcd33ff28b1ab3ff5a0cccabcb2da42ec6beaa6174de9cc64bdf086499ba8b",
+  "excluded_paths": [
+    "docs/evidence/releases/v6.0.2-runtime-evidence.json"
+  ],
+  "contract": "9e2e1a31251cbcdeb03b92fae66bd9bab4e3d2ebc7ca8af0bcfdebcb466155d2",
+  "run_started_utc": "2026-12-12T05:44:31.0801954+00:00",
+  "run_finished_utc": "2026-12-12T05:46:44.1814277+00:00",
+  "duration_ms": 133101,
+  "working_tree_status_at_capture": "clean",
+  "host": {
+    "powershell": "7.6.9",
+    "git": "git version 2.55.0.windows.5",
+    "os": "Microsoft Windows 10.0.26300"
+  },
+  "commands": [
+    {
+      "id": "syntax",
+      "command": "agents validate checkpoint",
+      "result": "passed",
+      "exit_code": 0,
+      "duration_ms": 52,
+      "retry_count": 0,
+      "details": []
+    },
+    {
+      "id": "json-schema",
+      "command": "agents validate checkpoint",
+      "result": "passed",
+      "exit_code": 0,
+      "duration_ms": 87,
+      "retry_count": 0,
+      "details": []
+    },
+    {
+      "id": "ownership",
+      "command": "agents validate checkpoint",
+      "result": "passed",
+      "exit_code": 0,
+      "duration_ms": 21,
+      "retry_count": 0,
+      "details": []
+    },
+    {
+      "id": "knowledge",
+      "command": "agents validate checkpoint",
+      "result": "passed",
+      "exit_code": 0,
+      "duration_ms": 105,
+      "retry_count": 0,
+      "details": [
+        "verified=4"
+      ]
+    },
+    {
+      "id": "sources",
+      "command": "agents validate checkpoint",
+      "result": "passed",
+      "exit_code": 0,
+      "duration_ms": 14,
+      "retry_count": 0,
+      "details": []
+    },
+    {
+      "id": "runtime",
+      "command": "agents validate checkpoint",
+      "result": "passed",
+      "exit_code": 0,
+      "duration_ms": 5614,
+      "retry_count": 0,
+      "details": [
+        "Ownership inventory passed"
+      ]
+    },
+    {
+      "id": "distribution",
+      "command": "agents package check",
+      "result": "passed",
+      "exit_code": 0,
+      "duration_ms": 92,
+      "retry_count": 0,
+      "details": []
+    },
+    {
+      "id": "core",
+      "command": "pwsh -NoProfile -File tests/test-workflow.ps1 -Suite core",
+      "result": "passed",
+      "exit_code": 0,
+      "duration_ms": 11147,
+      "retry_count": 0,
+      "details": [
+        "Verified core"
+      ]
+    },
+    {
+      "id": "maintenance",
+      "command": "pwsh -NoProfile -File tests/test-workflow.ps1 -Suite maintenance",
+      "result": "passed",
+      "exit_code": 0,
+      "duration_ms": 42431,
+      "retry_count": 0,
+      "details": [
+        "Redirected CLI and hook preserved Unicode Git paths, the task index and the latest correction",
+        "Project checks verified selection, project root, privacy, exit codes, input drift and loss of configuration",
+        "Task recovery verified lock contention, interrupted completion, exact action history, compact context and 90-day retention",
+        "Memory verified stale conflicts, replacement, key boundaries, runtime isolation and index recovery",
+        "Runtime verified ownership, modified content, backup retention, missing payload, interrupted cleanup and invalid records",
+        "Rollback verified journal-bound continuation, user edits and replay prevention",
+        "Verified maintenance"
+      ]
+    },
+    {
+      "id": "deployment",
+      "command": "pwsh -NoProfile -File tests/test-workflow.ps1 -Suite deployment",
+      "result": "passed",
+      "exit_code": 0,
+      "duration_ms": 18802,
+      "retry_count": 0,
+      "details": [
+        "Verified deployment"
+      ]
+    },
+    {
+      "id": "migration",
+      "command": "pwsh -NoProfile -File tests/test-workflow.ps1 -Suite migration",
+      "result": "passed",
+      "exit_code": 0,
+      "duration_ms": 43195,
+      "retry_count": 0,
+      "details": [
+        "Verified migration"
+      ]
+    },
+    {
+      "id": "hooks",
+      "command": "pwsh -NoProfile -File tests/test-workflow.ps1 -Suite hooks",
+      "result": "passed",
+      "exit_code": 0,
+      "duration_ms": 4612,
+      "retry_count": 0,
+      "details": [
+        "SessionStart 1011 ms",
+        "Verified hooks"
+      ]
+    },
+    {
+      "id": "marketplace",
+      "command": "pwsh -NoProfile -File tests/test-workflow.ps1 -Suite marketplace",
+      "result": "passed",
+      "exit_code": 0,
+      "duration_ms": 5487,
+      "retry_count": 0,
+      "details": [
+        "Verified marketplace"
+      ]
+    },
+    {
+      "id": "package",
+      "command": "agents package",
+      "result": "passed",
+      "exit_code": 0,
+      "duration_ms": 436,
+      "retry_count": 0,
+      "details": [
+        "5b288ba62b1d50f02ee86b037f59f3ef19af6dda12bbafb4c23a4d8b19411864",
+        "7e33077a521e0eb47663d0cd1ca360a365acb9fdf5d138b805bdb951d2a465be"
+      ]
+    },
+    {
+      "id": "diff",
+      "command": "agents validate checkpoint",
+      "result": "passed",
+      "exit_code": 0,
+      "duration_ms": 79,
+      "retry_count": 0,
+      "details": []
+    }
+  ],
+  "result": "passed",
+  "scope": "Provider and disposable targets",
+  "claims": [
+    "Local checks only. See the platform matrix for CI results. No external pilot or model quality claim."
+  ],
+  "token_usage": {
+    "status": "unavailable",
+    "reason": "No model benchmark"
+  },
+  "review_after_utc": "2027-01-11T05:46:44.1814277+00:00",
+  "receipt_sha256": "ee372a08d289027cb47fddd94c6e30eb533465f35b75c848f0e1698d16250975",
+  "packages": {
+    "hooks": "7e33077a521e0eb47663d0cd1ca360a365acb9fdf5d138b805bdb951d2a465be",
+    "plugin": "5b288ba62b1d50f02ee86b037f59f3ef19af6dda12bbafb4c23a4d8b19411864"
+  }
+}
