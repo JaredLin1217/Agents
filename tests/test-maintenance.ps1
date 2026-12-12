@@ -1,5 +1,55 @@
 #requires -Version 7.4
 # Loaded by test-workflow.ps1. Every mutation is under its registered fixture.
+function Invoke-RedirectedCheck([string]$Directory,[string]$Command,[string]$InputJson=''){
+    $start=[Diagnostics.ProcessStartInfo]::new('pwsh')
+    $start.WorkingDirectory=$Directory
+    $start.CreateNoWindow=$true
+    $start.UseShellExecute=$false
+    $start.RedirectStandardOutput=$start.RedirectStandardInput=$start.RedirectStandardError=$true
+    $start.StandardInputEncoding=$start.StandardOutputEncoding=[Text.UTF8Encoding]::new($false)
+    # Simulate a non-UTF console only in this disposable child process.
+    foreach($arg in '-NoProfile','-NonInteractive','-Command',('[Console]::OutputEncoding=[Text.Encoding]::ASCII; '+$Command)){
+        $start.ArgumentList.Add($arg)
+    }
+    $child=[Diagnostics.Process]::Start($start)
+    try{
+        $out=$child.StandardOutput.ReadToEndAsync()
+        $err=$child.StandardError.ReadToEndAsync()
+        if($InputJson){$child.StandardInput.WriteLine($InputJson)}
+        $child.StandardInput.Close()
+        if(-not $child.WaitForExit(20000)){$child.Kill($true);throw 'Redirected check timed out.'}
+        Confirm-Result ($child.ExitCode -eq 0 -and -not $err.GetAwaiter().GetResult()) 'redirected CLI or hook failed'
+        return ConvertFrom-AgentJson $out.GetAwaiter().GetResult()
+    }finally{$child.Dispose()}
+}
+function Test-RedirectedSession([string]$Directory){
+    Write-Fixture $Directory 'src/項目.csv' 'sample'
+    $null=Invoke-AgentGit $Directory @('add','--','src/項目.csv')
+    $manifest=Invoke-RedirectedCheck $Directory '& ./.agents/scripts/agents.ps1 doctor -ReadOnly -Json'
+    Confirm-Result ($manifest.status -eq 'ready' -and $manifest.root -ceq $Directory) 'redirected Git root changed'
+    $task=Read-AgentJson "$provider/docs/templates/task-input.json"
+    $task.id='encoding'
+    $task.latest_adjustment='核對中文檔名與指令'
+    $task.boundaries=@('src/項目.csv')
+    Write-Fixture $Directory 'candidate.json' ($task|ConvertTo-Json -Depth 8)
+    $saved=Invoke-RedirectedCheck $Directory '& ./.agents/scripts/agents.ps1 task save -InputPath candidate.json -ExpectedRevision 0 -Json'
+    $resumed=Resume-AgentTask $Directory $task.id
+    Confirm-Result ($saved.checkpoint.latest_adjustment -ceq $task.latest_adjustment -and -not $resumed.requires_reinspection) 'redirected index or JSON drift'
+    $handler=(Read-AgentJson "$provider/docs/templates/codex-hooks.json").hooks.SessionStart[0].hooks[0]
+    $command=if($IsWindows){$handler.commandWindows}else{$handler.command}
+    $prefix='pwsh -NoProfile -Command '
+    Confirm-Result ($command.StartsWith($prefix)) 'hook command contract'
+    $body=$command.Substring($prefix.Length+1,$command.Length-$prefix.Length-2)
+    $nested=Join-Path $Directory src
+    $event=@{hook_event_name='SessionStart';source='compact';cwd=$nested;permission_mode='plan'}|ConvertTo-Json -Compress
+    $reply=Invoke-RedirectedCheck $nested $body $event
+    $context=ConvertFrom-AgentJson $reply.hookSpecificOutput.additionalContext
+    Confirm-Result ($context.latest_requirements.latest_adjustment -ceq $task.latest_adjustment -and
+        -not $context.latest_requirements.requires_reinspection) 'redirected hook lost context'
+    $null=Save-AgentTask $Directory $task 1 -Complete
+    'Redirected CLI and hook preserved Unicode Git paths, the task index and the latest correction'
+}
+
 function Test-ProductMaintenance([string]$Directory) {
     $local=Join-Path $Directory '.agents/scripts/agents.ps1'
     $script='checks/quality.ps1'
@@ -316,6 +366,9 @@ function Test-InterruptedRollback {
 }
 
 function Test-Maintenance {
+    $console=New-Project 'redirected 中文'
+    $null=Invoke-Change $provider $console install
+    Test-RedirectedSession $console
     $project=New-Project 'product 中文'
     $null=Invoke-Change $provider $project install
     Test-ProductMaintenance $project

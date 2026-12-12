@@ -3,6 +3,7 @@
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
 $command='help';$verb='';$exitCode=0
+$escape=if([Console]::OutputEncoding.CodePage -eq 65001){'Default'}else{'EscapeNonAscii'}
 try {
     . "$PSScriptRoot/agent-deployment.ps1"
     . "$PSScriptRoot/agent-sources.ps1"
@@ -148,9 +149,9 @@ try {
         elseif($result.Contains('passed') -and -not $result.passed){$exitCode=1}
         elseif($command -eq 'runtime' -and ($result['issues'] -or $result['unknown'] -or $result['blocked'])){$exitCode=3}
     }
-    ConvertTo-Json -InputObject $result -Depth 85 -Compress
+    ConvertTo-Json -InputObject $result -Depth 85 -Compress -EscapeHandling $escape
 }catch{
-    [ordered]@{schema_version='agents-error/v6';ok=$false;error_code='AGENTS_COMMAND_REJECTED';command=$command;subcommand=$verb;message=$_.Exception.Message;location=$_.InvocationInfo.ScriptLineNumber}|ConvertTo-Json -Compress
+    [ordered]@{schema_version='agents-error/v6';ok=$false;error_code='AGENTS_COMMAND_REJECTED';command=$command;subcommand=$verb;message=$_.Exception.Message;location=$_.InvocationInfo.ScriptLineNumber}|ConvertTo-Json -Compress -EscapeHandling $escape
     exit 2
 }
 exit $exitCode

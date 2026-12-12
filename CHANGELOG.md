@@ -7,6 +7,9 @@
   missing checks and Git-visible input changes during validation.
 - Return `passed=false` for pending source reviews. A failed project check
   still fails the run when another check needs review.
+- Decode Git output as UTF-8 and preserve Unicode in redirected JSON.
+  The optional hook commands locate the checkout from nested directories
+  without decoding its absolute path through the host's console code page.
 - Preserve the last resumable task on lock contention and support explicit
   recovery of a recorded completion. Protect exact external action history.
 - Prioritize current requirements after compaction. Check affected knowledge

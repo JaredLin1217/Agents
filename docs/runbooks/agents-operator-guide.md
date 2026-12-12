@@ -18,6 +18,13 @@ validate changed. Without paths Changed inspects staged, unstaged and new paths.
 Use validate checkpoint once for a handoff. Check the returned receipt and scope.
 A narrow check cannot establish full coverage. The release gate is separate.
 
+Read JSON with a parser. A background process with a legacy console encoding
+can return escaped Unicode. If an older task reports index drift after changing
+hosts, compare HEAD, the staged paths, worktree and recorded file hashes.
+Older sessions could decode non-ASCII Git paths differently. After reviewing
+the actual state, save a new revision with the expected revision number.
+Preserve the old task bytes.
+
 ## After a fresh checkout
 
 Run the installed doctor before upgrading. Git can change LF to CRLF on

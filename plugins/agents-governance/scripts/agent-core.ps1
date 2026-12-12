@@ -212,10 +212,28 @@ function ConvertTo-AgentCanonicalJson($Value) {
 function Get-AgentIds($Items) { foreach($item in $Items) { $item.id } }
 function Invoke-AgentGit {
     param([string]$Root, [string[]]$Arguments)
-    $out = @(& git -c core.quotepath=false -c core.longpaths=true -C $Root @Arguments 2>&1)
-    if ($LASTEXITCODE -ne 0) { throw "git $($Arguments -join ' ') failed: $($out -join ' ')" }
-    # Keep a successful command's stderr diagnostics out of path and hash data.
-    return @($out | Where-Object { $_ -is [string] })
+    # A hidden Windows process can use a legacy console code page even when
+    # Git emits UTF-8. Decode the pipes directly, without changing the console.
+    $info=[Diagnostics.ProcessStartInfo]::new('git')
+    $info.UseShellExecute=$false
+    $info.CreateNoWindow=$true
+    $info.RedirectStandardOutput=$true
+    $info.RedirectStandardError=$true
+    $info.StandardOutputEncoding=[Text.UTF8Encoding]::new($false,$true)
+    $info.StandardErrorEncoding=[Text.UTF8Encoding]::new($false)
+    foreach($arg in @('-c','core.quotepath=false','-c','core.longpaths=true','-C',$Root)+$Arguments){
+        $info.ArgumentList.Add($arg)
+    }
+    $process=[Diagnostics.Process]::Start($info)
+    try{
+        $stdout=$process.StandardOutput.ReadToEndAsync()
+        $stderr=$process.StandardError.ReadToEndAsync()
+        $process.WaitForExit()
+        $data=$stdout.GetAwaiter().GetResult()
+        $diagnostics=$stderr.GetAwaiter().GetResult()
+        if($process.ExitCode -ne 0){throw "git $($Arguments -join ' ') failed: $diagnostics$data"}
+        if($data.Length){return ($data.TrimEnd([char]13,[char]10) -split '\r?\n')}
+    }finally{$process.Dispose()}
 }
 function Get-AgentFiles {
     param([string]$Root)

@@ -5,6 +5,11 @@ and merge only intended entries from docs/templates/codex-hooks.json into the
 trusted project's .codex/hooks.json. Review and trust definitions in /hooks.
 Review changes again. No trust or host setting is granted by this package.
 
+When upgrading an earlier template, compare both command fields. The
+commands use Git's relative path back to the worktree root, including from
+subdirectories with non-ASCII names. Replace only the reviewed definitions
+you own. A changed hook still requires native review.
+
 SessionStart handles startup, resume, clear, compact and fork. PreCompact and
 PostCompact check saved state for manual and automatic compaction. Stop uses
 stop_hook_active and one marker per session and turn to avoid repeated requests.

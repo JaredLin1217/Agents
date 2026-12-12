@@ -16,6 +16,7 @@ Windows, PowerShell 7.4.22 and 7.6.9, Git 2.55.0.windows.5 and Codex CLI
 | Source drift could conceal a competing claim or leave a task without its latest correction. | Suppress conflicts, inspect changed sources and prioritize the current correction during compaction. Reject temporary evidence and damaged chains. | `Test-DurableSources`, `Test-Hooks` |
 | Cleanup could encounter a directory that disappeared during deletion, or only some members of a run could close. | Preserve unreviewed content. Verify the deletion event or original closure intent and every member before resuming. | `Test-RunRecovery` |
 | A partial manifest looked healthy. A rollback could stop after restoring only some files. | Compare ownership against the versioned catalog. Require the recorded journal, a fresh preview and unchanged bytes. | `Test-Deployment`, `Test-InterruptedRollback` |
+| A background Windows process decoded Chinese Git paths using code page 950. This changed the task index digest and broke root discovery. | Decode Git output as UTF-8, preserve Unicode JSON and use the relative path to the Git root in both hook commands. | `Test-RedirectedSession` |
 
 See the [maintenance tests](../../tests/test-maintenance.ps1) and
 [workflow tests](../../tests/test-workflow.ps1). The former includes negative
@@ -36,6 +37,14 @@ project records. The import test still checked for 15 units. A second upgrade
 reported `unchanged`. Rollback restored all 40 sampled file hashes and removed
 only the two newly installed catalog files. The earlier task resumed without
 drift. Both supported v5 layouts were also migrated, rolled back and retried.
+
+An additional skip-version trial used the published v6.0.0 ZIP with staged
+and unstaged edits to the same CSV and an untracked draft. Upgrade and
+rollback preserved the index and 36 sampled hashes. In a separate trial,
+two PowerShell versions tried to save the same task revision concurrently.
+One succeeded and one was rejected. Resuming in the foreground agreed with
+the background writer's index digest. The reviewed third revision retained
+the single completed action.
 
 ## Local scale observations
 

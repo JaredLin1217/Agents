@@ -5,8 +5,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "pwsh -NoProfile -Command '& { $r = git rev-parse --show-toplevel; if ($LASTEXITCODE -ne 0) { exit 1 }; $p = Join-Path $r \".agents/scripts/project-hooks.ps1\"; if (!(Test-Path -LiteralPath $p)) { $p = Join-Path $r \"scripts/project-hooks.ps1\" }; & $p -Root $r }'",
-            "commandWindows": "pwsh -NoProfile -Command \"& { $r = git rev-parse --show-toplevel; if ($LASTEXITCODE -ne 0) { exit 1 }; $p = Join-Path $r '.agents/scripts/project-hooks.ps1'; if (!(Test-Path -LiteralPath $p)) { $p = Join-Path $r 'scripts/project-hooks.ps1' }; & $p -Root $r }\"",
+            "command": "pwsh -NoProfile -Command '& { [string]$up = git rev-parse --show-cdup; if ($LASTEXITCODE -ne 0) { exit 1 }; $r = [IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($up,$PWD.Path)); $p = Join-Path $r \".agents/scripts/project-hooks.ps1\"; if (!(Test-Path -LiteralPath $p)) { $p = Join-Path $r \"scripts/project-hooks.ps1\" }; & $p -Root $r }'",
+            "commandWindows": "pwsh -NoProfile -Command \"& { [string]$up = git rev-parse --show-cdup; if ($LASTEXITCODE -ne 0) { exit 1 }; $r = [IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($up,$PWD.Path)); $p = Join-Path $r '.agents/scripts/project-hooks.ps1'; if (!(Test-Path -LiteralPath $p)) { $p = Join-Path $r 'scripts/project-hooks.ps1' }; & $p -Root $r }\"",
             "timeout": 20,
             "additionalContextLimit": 1800
           }
@@ -19,8 +19,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "pwsh -NoProfile -Command '& { $r = git rev-parse --show-toplevel; if ($LASTEXITCODE -ne 0) { exit 1 }; $p = Join-Path $r \".agents/scripts/project-hooks.ps1\"; if (!(Test-Path -LiteralPath $p)) { $p = Join-Path $r \"scripts/project-hooks.ps1\" }; & $p -Root $r }'",
-            "commandWindows": "pwsh -NoProfile -Command \"& { $r = git rev-parse --show-toplevel; if ($LASTEXITCODE -ne 0) { exit 1 }; $p = Join-Path $r '.agents/scripts/project-hooks.ps1'; if (!(Test-Path -LiteralPath $p)) { $p = Join-Path $r 'scripts/project-hooks.ps1' }; & $p -Root $r }\"",
+            "command": "pwsh -NoProfile -Command '& { [string]$up = git rev-parse --show-cdup; if ($LASTEXITCODE -ne 0) { exit 1 }; $r = [IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($up,$PWD.Path)); $p = Join-Path $r \".agents/scripts/project-hooks.ps1\"; if (!(Test-Path -LiteralPath $p)) { $p = Join-Path $r \"scripts/project-hooks.ps1\" }; & $p -Root $r }'",
+            "commandWindows": "pwsh -NoProfile -Command \"& { [string]$up = git rev-parse --show-cdup; if ($LASTEXITCODE -ne 0) { exit 1 }; $r = [IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($up,$PWD.Path)); $p = Join-Path $r '.agents/scripts/project-hooks.ps1'; if (!(Test-Path -LiteralPath $p)) { $p = Join-Path $r 'scripts/project-hooks.ps1' }; & $p -Root $r }\"",
             "timeout": 20
           }
         ],
@@ -32,8 +32,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "pwsh -NoProfile -Command '& { $r = git rev-parse --show-toplevel; if ($LASTEXITCODE -ne 0) { exit 1 }; $p = Join-Path $r \".agents/scripts/project-hooks.ps1\"; if (!(Test-Path -LiteralPath $p)) { $p = Join-Path $r \"scripts/project-hooks.ps1\" }; & $p -Root $r }'",
-            "commandWindows": "pwsh -NoProfile -Command \"& { $r = git rev-parse --show-toplevel; if ($LASTEXITCODE -ne 0) { exit 1 }; $p = Join-Path $r '.agents/scripts/project-hooks.ps1'; if (!(Test-Path -LiteralPath $p)) { $p = Join-Path $r 'scripts/project-hooks.ps1' }; & $p -Root $r }\"",
+            "command": "pwsh -NoProfile -Command '& { [string]$up = git rev-parse --show-cdup; if ($LASTEXITCODE -ne 0) { exit 1 }; $r = [IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($up,$PWD.Path)); $p = Join-Path $r \".agents/scripts/project-hooks.ps1\"; if (!(Test-Path -LiteralPath $p)) { $p = Join-Path $r \"scripts/project-hooks.ps1\" }; & $p -Root $r }'",
+            "commandWindows": "pwsh -NoProfile -Command \"& { [string]$up = git rev-parse --show-cdup; if ($LASTEXITCODE -ne 0) { exit 1 }; $r = [IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($up,$PWD.Path)); $p = Join-Path $r '.agents/scripts/project-hooks.ps1'; if (!(Test-Path -LiteralPath $p)) { $p = Join-Path $r 'scripts/project-hooks.ps1' }; & $p -Root $r }\"",
             "timeout": 20
           }
         ]
@@ -44,8 +44,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "pwsh -NoProfile -Command '& { $r = git rev-parse --show-toplevel; if ($LASTEXITCODE -ne 0) { exit 1 }; $p = Join-Path $r \".agents/scripts/project-hooks.ps1\"; if (!(Test-Path -LiteralPath $p)) { $p = Join-Path $r \"scripts/project-hooks.ps1\" }; & $p -Root $r }'",
-            "commandWindows": "pwsh -NoProfile -Command \"& { $r = git rev-parse --show-toplevel; if ($LASTEXITCODE -ne 0) { exit 1 }; $p = Join-Path $r '.agents/scripts/project-hooks.ps1'; if (!(Test-Path -LiteralPath $p)) { $p = Join-Path $r 'scripts/project-hooks.ps1' }; & $p -Root $r }\"",
+            "command": "pwsh -NoProfile -Command '& { [string]$up = git rev-parse --show-cdup; if ($LASTEXITCODE -ne 0) { exit 1 }; $r = [IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($up,$PWD.Path)); $p = Join-Path $r \".agents/scripts/project-hooks.ps1\"; if (!(Test-Path -LiteralPath $p)) { $p = Join-Path $r \"scripts/project-hooks.ps1\" }; & $p -Root $r }'",
+            "commandWindows": "pwsh -NoProfile -Command \"& { [string]$up = git rev-parse --show-cdup; if ($LASTEXITCODE -ne 0) { exit 1 }; $r = [IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($up,$PWD.Path)); $p = Join-Path $r '.agents/scripts/project-hooks.ps1'; if (!(Test-Path -LiteralPath $p)) { $p = Join-Path $r 'scripts/project-hooks.ps1' }; & $p -Root $r }\"",
             "timeout": 20
           }
         ],

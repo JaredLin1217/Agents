@@ -1,6 +1,7 @@
 #requires -Version 7.4
 param([string]$Root,[string]$InputJson,[ValidateSet('SessionStart','PreCompact','PostCompact','Stop')][string]$Event,[switch]$ReadOnly)
 . "$PSScriptRoot/agent-tasks.ps1"
+$escape=if([Console]::OutputEncoding.CodePage -eq 65001){'Default'}else{'EscapeNonAscii'}
 function Get-HookPreview([string]$Text,[int]$Limit){
     if($Text.Length -le $Limit){return $Text}
     if([char]::IsHighSurrogate($Text[$Limit-1])){$Limit--}
@@ -94,8 +95,8 @@ try {
             }
         }
     }
-    $output|ConvertTo-Json -Depth 15 -Compress
+    $output|ConvertTo-Json -Depth 15 -Compress -EscapeHandling $escape
 } catch {
     # Advisory hooks fail visibly without pretending to be an enforcement boundary.
-    @{systemMessage='Agents hook could not inspect project state: '+$_.Exception.Message}|ConvertTo-Json -Compress
+    @{systemMessage='Agents hook could not inspect project state: '+$_.Exception.Message}|ConvertTo-Json -Compress -EscapeHandling $escape
 }
