@@ -82,7 +82,12 @@ try {
             $git=[string](& git --version)
             if($LASTEXITCODE){throw 'Git unavailable.'}
             if($writable -eq $false){$exitCode=3}
-            [ordered]@{schema_version='agents-doctor/v6';status=$(if($exitCode){'needs_review'}else{'ready'});root=$root;role=$role;version=$version;git=$git;repository=$repo;powershell=$PSVersionTable.PSVersion.ToString();writable=$writable;telemetry='disabled'}
+            $health=[ordered]@{schema_version='agents-doctor/v6';status=$(if($exitCode){'needs_review'}else{'ready'});root=$root;role=$role;version=$version;git=$git;repository=$repo;powershell=$PSVersionTable.PSVersion.ToString();writable=$writable;telemetry='disabled'}
+            if($role -eq 'Consumer'){
+                $health.project_checks=(Get-ProjectSettings $root).consumer_checks.Count
+                if(-not $health.project_checks){$health.coverage='Governance only. Register reviewed project checks in .agents/config.json.'}
+            }
+            $health
         }
         plan {Get-WorkPlan $root $role $paths $options.Objective $options.Acceptance}
         sources {Get-SourceReview $root -Online:($verb -eq 'compare')}
@@ -107,7 +112,9 @@ try {
             else{
                 $filter=@{}
                 foreach($term in 'Query','Module','Tag','File'){if($options[$term]){$filter[$term]=@($options[$term] -split ',')}}
-                Get-ProjectKnowledge -Root $root @filter -Scope $options.Scope -Expand:([bool]($options.Expand -or $verb -eq 'export')) -VerifyOfficial:([bool]$options.VerifyOfficial)
+                $recall=Get-ProjectKnowledge -Root $root @filter -Scope $options.Scope -Expand:([bool]($options.Expand -or $verb -eq 'export')) -VerifyOfficial:([bool]$options.VerifyOfficial)
+                if($verb -eq 'recheck' -and $recall.gaps.Count){$exitCode=3}
+                $recall
             }
         }
         task {
@@ -137,8 +144,9 @@ try {
     }
     if($result -is [Collections.IDictionary]){
         if($result.Contains('conflicts') -and $result.conflicts.Count){$exitCode=3}
-        elseif($result.Contains('passed') -and -not $result.passed){$exitCode=1}
         elseif($result['status'] -eq 'needs_review' -or $result['result'] -eq 'needs_review'){ $exitCode=3 }
+        elseif($result.Contains('passed') -and -not $result.passed){$exitCode=1}
+        elseif($command -eq 'runtime' -and ($result['issues'] -or $result['unknown'] -or $result['blocked'])){$exitCode=3}
     }
     ConvertTo-Json -InputObject $result -Depth 85 -Compress
 }catch{

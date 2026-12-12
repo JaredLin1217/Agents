@@ -46,6 +46,39 @@ function Read-AgentJson {
     }
     return ConvertFrom-AgentJson $text
 }
+function Read-AgentRecordBatch([IO.FileInfo[]]$Files,[string]$ArraySchema){
+    # Parse one complete object per file before joining for schema validation.
+    # Never cache the result across commands or read through directory links.
+    $texts=[Collections.Generic.List[string]]::new()
+    foreach($file in $Files){
+        if($file.Attributes -band [IO.FileAttributes]::ReparsePoint){throw "Linked record: $($file.Name)"}
+        $text=[IO.File]::ReadAllText($file.FullName)
+        $document=[Text.Json.JsonDocument]::Parse($text,[Text.Json.JsonDocumentOptions]::new())
+        try{
+            if($document.RootElement.GetProperty('id').GetString() -cne $file.BaseName){throw "Record identity mismatch: $($file.Name)"}
+        }finally{$document.Dispose()}
+        $texts.Add($text)
+    }
+    if($texts.Count){
+        $json='['+($texts -join ',')+']'
+        if(-not (Test-Json -Json $json -Schema $ArraySchema -ErrorAction Stop)){throw 'Invalid record batch.'}
+        foreach($record in (ConvertFrom-AgentJson $json)){$record}
+    }
+}
+function Read-AgentRecords([string]$Directory,[string]$Schema){
+    if(-not [IO.Directory]::Exists($Directory)){return}
+    $batch=[Collections.Generic.List[IO.FileInfo]]::new()
+    $contract='{"type":"array","items":'+[IO.File]::ReadAllText($Schema)+'}'
+    $bytes=0
+    foreach($file in [IO.DirectoryInfo]::new($Directory).EnumerateFiles('*.json')){
+        $batch.Add($file);$bytes+=$file.Length
+        if($batch.Count -ge 128 -or $bytes -ge 1048576){
+            Read-AgentRecordBatch $batch.ToArray() $contract
+            $batch.Clear();$bytes=0
+        }
+    }
+    if($batch.Count){Read-AgentRecordBatch $batch.ToArray() $contract}
+}
 function ConvertFrom-AgentJson([string]$Text){
     if($PSVersionTable.PSVersion -lt [version]'7.5'){
         # Preserve exact timestamp strings on hosts predating ConvertFrom-Json -DateKind.
@@ -211,12 +244,30 @@ function Get-AgentAsset([string]$Root,[string]$Source) {
     }
     return Resolve-SafePath $Root $Source
 }
+function Assert-ProjectChecks([string]$Root,$Checks){
+    foreach($check in $Checks){
+        $path=Resolve-SafePath $Root ($check.path.Replace('\','/'))
+        $check.path=[IO.Path]::GetRelativePath($Root,$path).Replace('\','/')
+        if($check.path -match '^(?:\.git|\.agents/runtime)(?:/|$)' -or -not [IO.File]::Exists($path)){
+            throw "Missing or temporary project check: $($check.path)"
+        }
+        if($check.Contains('paths')){
+            foreach($pattern in $check.paths){
+                if([string]::IsNullOrWhiteSpace($pattern)){throw "Empty project selector: $($check.path)"}
+                $null='' -like $pattern
+            }
+        }
+    }
+}
 function Get-ProjectSettings([string]$Root) {
     $checks=@()
     $config=Resolve-SafePath $Root '.agents/config.json'
     if(Test-Path -LiteralPath $config) {
         $settings=Read-AgentJson $config (Get-AgentAsset $Root 'schemas/config.schema.json')
         $checks=@($settings.consumer_checks)
+        Assert-ProjectChecks $Root $checks
+    }elseif(Test-Path -LiteralPath (Resolve-SafePath $Root '.agents/managed.json')){
+        throw 'Missing .agents/config.json. Restore the reviewed project checks before validating or upgrading.'
     }
     return @{knowledge_directory='.agents/memory/entries';runtime_directory='.agents/runtime';consumer_checks=$checks}
 }

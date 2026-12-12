@@ -1,9 +1,9 @@
 {
   "schema_version": "agents-project/v6",
-  "version": "6.0.1",
+  "version": "6.0.2",
   "knowledge_directory": ".agents/memory/entries",
   "runtime_directory": ".agents/runtime",
-  "release_evidence": "docs/evidence/releases/v6.0.1-runtime-evidence.json",
+  "release_evidence": "docs/evidence/releases/v6.0.2-runtime-evidence.json",
   "cli": "scripts/agents.ps1",
   "plugin": "plugins/agents-governance/plugin.json",
   "layout": "dot-agents-layout",

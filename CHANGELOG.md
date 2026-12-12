@@ -1,5 +1,24 @@
 # Release notes
 
+## 6.0.2
+
+- Run affected project checks from the project root, preserve the actual exit
+  code, and keep raw wrapper output out of receipts. Detect missing settings,
+  missing checks and Git-visible input changes during validation.
+- Return `passed=false` for pending source reviews. A failed project check
+  still fails the run when another check needs review.
+- Preserve the last resumable task on lock contention and support explicit
+  recovery of a recorded completion. Protect exact external action history.
+- Prioritize current requirements after compaction. Check affected knowledge
+  sources, suppress stale conflicts and reject temporary evidence.
+- Walk knowledge revisions once, including branches and withdrawn claims.
+  Prioritize relevant records without trusting cached indexes.
+- Limit routine writes to the current run. Block cleanup after a partial
+  closure and allow a retry only for unchanged members and the same outcome.
+- Check installed files against the catalog for their version. Recover an
+  interrupted rollback using the recorded transaction and a new preview.
+  Keep backups protected after recovery.
+
 ## 6.0.1
 
 - Allow a fresh migration after rolling back a project with active v5 tasks.

@@ -61,3 +61,4 @@ jobs:
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
           pwsh -NoProfile -File scripts/agents.ps1 package check
           pwsh -NoProfile -File tests/test-workflow.ps1 -Suite core
+          pwsh -NoProfile -File tests/test-workflow.ps1 -Suite maintenance

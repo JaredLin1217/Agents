@@ -19,6 +19,13 @@ rollback window is closed. An uninstall uses the same preview and apply sequence
 with deploy uninstall. It preserves project knowledge, configuration and runtime.
 Removing the marketplace plugin does not uninstall project files.
 
+If a rollback stops mid-operation, inspect the reported transaction and
+obtain a fresh rollback preview for the same ID. The rollback marker pins both
+journal hashes. Each destination must still match the reviewed pre-deployment
+or deployed bytes. Preserve unexpected content for manual review. Reapply only
+with the new digest. Once restored, the retained backup remains protected and
+the deployment run is closed. A completed rollback cannot run again.
+
 ## Retry a migration
 
 Check the restored manifest and original task revisions. The deployment journal

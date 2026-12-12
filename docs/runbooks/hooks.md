@@ -10,5 +10,8 @@ PostCompact check saved state for manual and automatic compaction. Stop uses
 stop_hook_active and one marker per session and turn to avoid repeated requests.
 Read-only, plan and unknown modes never continue or write. No event parses a
 transcript. The fast path checks task pointers and evidence, staging and the
-current run when supplied. Use task resume and runtime list for explicit checks.
+current run when supplied. The context prioritizes the latest correction and
+knowledge linked to the single active task. It checks conflicts across all
+records, then verifies a limited selection of sources. Summaries can be
+truncated. Use task resume, memory recheck and runtime list for full inspection.
 Remove only your own hook definitions before uninstalling project tools.

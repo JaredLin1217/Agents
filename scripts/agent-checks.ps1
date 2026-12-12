@@ -10,12 +10,36 @@ function Get-CheckIds([string]$Role,[string]$Profile,[string[]]$Paths){
     if($full){'runtime'}
     if($Role -eq 'Provider'){
         if($full -or $names -match 'plugins/|schemas/|\.agents/skills/|scripts/|docs/(agents|runbooks|templates)/|agents\.json|AGENTS\.md|bin/'){ 'distribution' }
-        if($full){'core';'deployment';'migration';'hooks';'marketplace';'package'}
+        if($full){'core';'maintenance';'deployment';'migration';'hooks';'marketplace';'package'}
     }
     'diff'
 }
+function Get-ProductChecks([string]$Root,[string]$Profile,[string[]]$Selected){
+    $wrappers=(Get-ProjectSettings $Root).consumer_checks
+    $seen=@{}
+    foreach($check in $wrappers){
+        $path=$check.path
+        $seen[$path]=1+[int]$seen[$path]
+        $id="product:$path"
+        if($seen[$path] -gt 1){$id+=":$($seen[$path])"}
+        $take=$Profile -eq 'Checkpoint' -or '.agents/config.json' -in $Selected -or $path -in $Selected -or
+            ($Selected.Count -and (-not $check.Contains('paths') -or -not $check.paths.Count))
+        if(-not $take -and $check.Contains('paths')){
+            foreach($glob in $check.paths){
+                $pattern=$glob.Replace('\','/')
+                if(@($Selected|Where-Object {$_ -like $pattern}).Count){$take=$true;break}
+            }
+        }
+        if($take){@{id=$id;path=$path;arguments=@($check.arguments)}}
+    }
+}
+function Get-DirtyPaths([string]$Root){
+    Invoke-AgentGit $Root @('diff','--no-renames','--name-only')
+    Invoke-AgentGit $Root @('diff','--cached','--no-renames','--name-only')
+    Invoke-AgentGit $Root @('ls-files','--others','--exclude-standard')
+}
 function Get-WorkPlan([string]$Root,[string]$Role,[string[]]$Paths,[string]$Objective,[string]$Acceptance,[string]$Profile='Changed'){
-    $identity=$null
+    $identity=$null;$products=@()
     if($Role -eq 'Plugin'){
         $all=@(Get-DeploymentEntries $Root | ForEach-Object source)
         $selected=$all
@@ -33,37 +57,45 @@ function Get-WorkPlan([string]$Root,[string]$Role,[string[]]$Paths,[string]$Obje
             @($owned.files.path)+@('.agents/managed.json','.agents/config.json')+@(Invoke-AgentGit $Root ($options+@('--',$memory)))
         }
         $selected=@(if($Profile -eq 'Checkpoint'){$all}
-            elseif($Paths.Count){$Paths}
-            else{
-                Invoke-AgentGit $Root @('diff','--no-renames','--name-only')
-                Invoke-AgentGit $Root @('diff','--cached','--no-renames','--name-only')
-                Invoke-AgentGit $Root @('ls-files','--others','--exclude-standard')
-            })
-        $selected=@($selected|Sort-Object -Unique)
+            elseif($Paths.Count){
+                foreach($path in $Paths){
+                    $absolute=Resolve-SafePath $Root ($path.Replace('\','/'))
+                    [IO.Path]::GetRelativePath($Root,$absolute).Replace('\','/')
+                }
+            }else{Get-DirtyPaths $Root})
+        $selected=@($selected|Sort-Object -Unique -CaseSensitive)
         foreach($p in $selected){$null=Resolve-SafePath $Root $p}
         $checks=@(Get-CheckIds $Role $Profile $selected)
+        if($selected.Count -and 'knowledge' -notin $checks){
+            try{
+                $sources=@(Get-KnowledgeInputs $Root)
+                if(@($selected|Where-Object {$_ -in $sources}).Count){$checks+='knowledge'}
+            }catch{$checks+='knowledge'}
+        }
         if($Role -eq 'Consumer'){
-            foreach($check in (Get-ProjectSettings $Root).consumer_checks){
-                $take=$Profile -eq 'Checkpoint' -or ($selected.Count -and -not $check.Contains('paths'))
-                if(-not $take -and $check.Contains('paths')){
-                    foreach($glob in $check.paths){if(@($selected|Where-Object {$_ -like $glob}).Count){$take=$true}}
-                }
-                if($take){$checks+="product:$($check.path)"}
-            }
+            $products=@(Get-ProductChecks $Root $Profile $selected)
+            $checks+=@($products|ForEach-Object id)
         }
     }
     $boundary=@($selected)
-    if($Role -eq 'Consumer'){
-        $boundary+=@($checks|Where-Object {$_.StartsWith('product:')}|ForEach-Object {$_.Substring(8)})
+    if($Profile -eq 'Changed' -and 'knowledge' -in $checks){
+        $boundary+=@($all|Where-Object {$_ -like '.agents/memory/entries/*.json'})
+    }
+    if($products.Count){
+        # The Git identity covers clean tracked files. Hash only outstanding edits
+        # and new files as well, so a wrapper cannot silently change the inputs.
+        $boundary+=@($products|ForEach-Object path)
+        if($Profile -eq 'Checkpoint' -or $Paths.Count){$boundary+=@(Get-DirtyPaths $Root)}
     }
     if($Role -eq 'Plugin'){$boundary=@($selected|ForEach-Object {$_ -replace '^\.agents/skills/','skills/'})}
     if($Profile -eq 'Changed' -and $Role -ne 'Plugin'){
         $boundary+=@($all|Where-Object {$_ -match '^(?:\.agents/)?(scripts|schemas|docs/agents)/|^agents\.json$|^\.agents/(config|managed)\.json$'})
     }
+    $inputs=@($boundary|Sort-Object -Unique -CaseSensitive)
     $plan=[ordered]@{schema_version='agents-plan/v6';role=$Role;command_version=(Get-AgentVersion $Root);root=$Root;profile=$Profile
         objective=$Objective;acceptance=@('Only approved files change','Required checks have a persisted receipt')+@($Acceptance|Where-Object {$_})
-        selected_paths=@($selected);inputs=@($boundary|Sort-Object -Unique);checks=$checks
-        source_digest=(Get-SourceDigest $Root @($boundary|Sort-Object -Unique));identity=$identity
+        selected_paths=@($selected);inputs=$inputs;checks=$checks
+        source_digest=(Get-SourceDigest $Root $inputs);identity=$identity
         side_effects=@('Read-only preview','Validation creates registered receipts and disposable test fixtures','Deploy, cleanup and publication require distinct actions')
         receipt_directory='.agents/runtime/runs';status='planned'}
     $plan.digest=Get-TextHash (ConvertTo-AgentCanonicalJson $plan)
@@ -92,10 +124,10 @@ function Test-ContractFiles([string]$Root,[string[]]$Paths){
     }
 }
 function Get-CheckCommand([string]$Profile,[string]$Check){
-    if($Check -in 'core','deployment','migration','hooks','marketplace'){return "pwsh -NoProfile -File tests/test-workflow.ps1 -Suite $Check"}
+    if($Check -in 'core','maintenance','deployment','migration','hooks','marketplace'){return "pwsh -NoProfile -File tests/test-workflow.ps1 -Suite $Check"}
     if($Check -eq 'distribution'){return 'agents package check'}
     if($Check -eq 'package'){return 'agents package'}
-    if($Check.StartsWith('product:')){return "pwsh -NoProfile -File $($Check.Substring(8))"}
+    if($Check.StartsWith('product:')){return "pwsh -NoProfile -File $($Check.Substring(8) -replace ':\d+$','')"}
     return "agents validate $($Profile.ToLowerInvariant())"
 }
 function Invoke-AgentChecks([string]$Root,[string]$Role,[string]$Profile,[string[]]$Paths){
@@ -113,8 +145,10 @@ function Invoke-AgentChecks([string]$Root,[string]$Role,[string]$Profile,[string
         $inputHash=$plan.source_digest;$selected=$plan.selected_paths
         $existing=@($selected|Where-Object {[IO.File]::Exists((Resolve-SafePath $Root $_))})
         if($Role -eq 'Consumer'){$consumerPaths=(Read-AgentJson (Join-Path $Root '.agents/managed.json')).files.path;$existing=@($existing|Where-Object {$_ -in $consumerPaths -or $_ -like '.agents/*'})}
+        $products=@{}
+        if($Role -eq 'Consumer'){foreach($item in Get-ProductChecks $Root $Profile $selected){$products[$item.id]=$item}}
         foreach($check in $plan.checks){
-            $watch=[Diagnostics.Stopwatch]::StartNew();$details=@();$result='passed'
+            $watch=[Diagnostics.Stopwatch]::StartNew();$details=@();$result='passed';$code=0
             try{
                 switch($check){
                     syntax {
@@ -151,33 +185,41 @@ function Invoke-AgentChecks([string]$Root,[string]$Role,[string]$Profile,[string
                     }
                     default {
                         if($check.StartsWith('product:')){
-                            $wrapper=(Get-ProjectSettings $Root).consumer_checks|Where-Object path -eq $check.Substring(8)
+                            $wrapper=$products[$check]
                             $scriptFile=Resolve-SafePath $Root $wrapper.path
                             $testArgs=@($wrapper.arguments)
+                            $code=Invoke-AgentChild $Root $run.id {
+                                # Product stdout and stderr may contain customer data.
+                                & pwsh -NoProfile -NonInteractive -File $scriptFile @testArgs *> $null
+                                $LASTEXITCODE
+                            }
+                            if($code -ne 0){$result='failed';$stop=$true}
+                            $details=@("Project wrapper exited $code. Output omitted. Inspect the reviewed wrapper locally.")
                         }else{
                             $scriptFile=Resolve-SafePath $Root 'tests/test-workflow.ps1'
                             $testArgs=@('-Suite',$check)
+                            $details=@(Invoke-AgentChild $Root $run.id {
+                                $out=@(& pwsh -NoProfile -File $scriptFile @testArgs 2>&1)
+                                if($LASTEXITCODE){throw ($out -join [char]10)}
+                                $out|ForEach-Object {[string]$_}
+                            })
                         }
-                        $details=@(Invoke-AgentChild $Root $run.id {
-                            $out=@(& pwsh -NoProfile -File $scriptFile @testArgs 2>&1)
-                            if($LASTEXITCODE){throw ($out -join [char]10)}
-                            $out|ForEach-Object {[string]$_}
-                        })
                     }
                 }
-                if($result -eq 'needs_review'){$review=$true}
-            }catch{$result='failed';$details=@($_.Exception.Message);$stop=$true}
-            $rows.Add([ordered]@{id=$check;command=(Get-CheckCommand $Profile $check);result=$result;exit_code=[int]($result -eq 'failed');duration_ms=[int]$watch.ElapsedMilliseconds;retry_count=0;details=@($details)})
+                if($result -eq 'needs_review'){$review=$true;$code=3}
+            }catch{$result='failed';$details=@($_.Exception.Message);$stop=$true;$code=1}
+            $rows.Add([ordered]@{id=$check;command=(Get-CheckCommand $Profile $check);result=$result;exit_code=$code;duration_ms=[int]$watch.ElapsedMilliseconds;retry_count=0;details=@($details)})
         }
         $after=Get-WorkPlan $Root $Role $Paths '' '' $Profile
-        if($after.digest -ne $plan.digest){throw 'Source or Git identity changed during validation.'}
+        if($after.digest -ne $plan.digest){$clean=$false;throw 'Source or Git identity changed during validation.'}
         $passed=-not $stop
     }catch{
+        $clean=$false
         $rows.Add(@{id='integrity';command='check input consistency';result='failed';exit_code=1;duration_ms=0;retry_count=0;details=@($_.Exception.Message)})
     }
     $report=[ordered]@{schema_version='agents-validation/v6';run_id=$run.id;receipt_path=$receipt;started_utc=$start.ToString('o');finished_utc=[DateTimeOffset]::UtcNow.ToString('o')
         scope=$Role;profile=$Profile;input_digest=$inputHash;paths=$selected;host=(Get-HostContract);contract=$contract;source_commit=$sha;clean=$clean;checks=@($rows.ToArray())
-        result=$(if(-not $passed){'failed'}elseif($review){'needs_review'}else{'passed'});passed=$passed;release_ready=$false;require_release_ready=$false}
+        result=$(if(-not $passed){'failed'}elseif($review){'needs_review'}else{'passed'});passed=($passed -and -not $review);release_ready=$false;require_release_ready=$false}
     $schema=Get-AgentAsset $Root 'schemas/validation-report.schema.json'
     $full=Resolve-SafePath $Root $receipt
     try{

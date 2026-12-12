@@ -31,14 +31,21 @@ $result=switch($Action) {
                 $records=@(Read-RuntimeArtifacts $Root)
                 if(@($records|Where-Object { $_.status -ne 'deleted' -and $Id -in $_.dependencies }).Count) { throw 'Artifact acquired a protected dependency.' }
                 $inventory=Get-RuntimeInventory $Root
-                if($inventory.unknown.Count -or $inventory.issues.Count) { throw 'Runtime inventory needs review before deletion recovery.' }
+                # A stop between payload removal and the ledger update is
+                # recoverable only for the reviewed delete-started record.
+                $allowed=@("Missing artifact: $Id")
+                if($entry.category -eq 'task' -and -not (Test-Path -LiteralPath (Resolve-SafePath $Root $entry.path))){
+                    $allowed+=@("Task requires reconciliation: $Id")
+                }
+                if($inventory.unknown.Count -or @($inventory.issues|Where-Object {$_ -cnotin $allowed}).Count) { throw 'Runtime inventory needs review before deletion recovery.' }
                 if(@(Get-ChildItem -LiteralPath (Get-RuntimePath $Root 'state/locks') -File|Where-Object Name -NE 'runtime.lock').Count) { throw 'Other runtime locks prevent reconciliation.' }
                 if((Get-AgentHash $recordPath) -ne $ExpectedDigest) { throw 'Artifact changed after lock acquisition.' }
                 $tasks=Get-RuntimePath $Root 'state/tasks';$pointers=@()
                 foreach($file in Get-ChildItem -LiteralPath $tasks -File -Filter '*.json' -ErrorAction SilentlyContinue) {
-                    $pointer=Read-AgentJson $file.FullName
+                    $pointer=Read-AgentJson (Get-RuntimePath $Root "state/tasks/$($file.Name)")
                     if($pointer.artifact_id -ne $Id) { continue }
-                    if($pointer.status -ne 'completed') { throw 'Active task pointer prevents reconciliation.' }
+                    if($entry.category -ne 'task' -or $file.BaseName -cne $entry.task_id -or $pointer.id -cne $entry.task_id -or
+                        $pointer.base_path -cne $entry.path -or $pointer.run_id -cne $entry.run_id -or $pointer.status -ne 'completed') { throw 'Active or mismatched task pointer prevents reconciliation.' }
                     $null=Resolve-SafePath $Root ([IO.Path]::GetRelativePath($Root,$file.FullName).Replace('\','/'))
                     $pointers+=@(@{path=$file.FullName;sha256=(Get-AgentHash $file.FullName)})
                 }

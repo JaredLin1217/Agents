@@ -48,5 +48,5 @@ body:
       label: Validation commands
       description: Which validation commands did you run?
       placeholder: |
-        .\scripts\validate.ps1
+        pwsh -NoProfile -File .agents/scripts/agents.ps1 validate changed -Json
         git diff --check

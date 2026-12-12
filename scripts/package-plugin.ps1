@@ -6,8 +6,8 @@ function Get-PackageMap([string]$Root){
         $relative=$entry.source -replace '^\.agents/skills/','skills/'
         $map[$relative]=$entry.source
     }
-    foreach($rel in 'agents.json','LICENSE','NOTICE','docs/agents/deployment.json','docs/runbooks/migration.md','docs/runbooks/rollback.md',
-        'schemas/deployment.schema.json','schemas/project.schema.json','schemas/plugin.schema.json','scripts/package-plugin.ps1','scripts/agent-release.ps1','schemas/release-evidence.schema.json',
+    foreach($rel in 'agents.json','LICENSE','NOTICE','docs/runbooks/migration.md','docs/runbooks/rollback.md',
+        'schemas/project.schema.json','schemas/plugin.schema.json','scripts/package-plugin.ps1','scripts/agent-release.ps1','schemas/release-evidence.schema.json',
         'migrations/v5/import.ps1','migrations/v5/catalog.json','migrations/v5/schemas/managed.schema.json','migrations/v5/schemas/task-state.schema.json',
         'migrations/v5/schemas/knowledge.schema.json','migrations/v5/schemas/runtime-artifact.schema.json','migrations/v5/schemas/validation-report.schema.json'){
         $map[$rel]=$rel

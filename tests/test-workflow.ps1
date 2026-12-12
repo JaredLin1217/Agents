@@ -1,8 +1,9 @@
 #requires -Version 7.4
-param([Parameter(Mandatory)][ValidateSet('core','deployment','migration','hooks','marketplace','platform')][string]$Suite)
+param([Parameter(Mandatory)][ValidateSet('core','maintenance','deployment','migration','hooks','marketplace','platform')][string]$Suite)
 $provider=Split-Path -Parent $PSScriptRoot
 . "$provider/scripts/package-plugin.ps1"
 . "$provider/scripts/agent-checks.ps1"
+. "$PSScriptRoot/test-maintenance.ps1"
 function Confirm-Result($Condition,[string]$Message){
     if(-not $Condition){throw "Assertion failed: $Message"}
 }
@@ -151,6 +152,19 @@ function Test-Deployment {
     $local=Join-Path $dir '.agents/scripts/agents.ps1'
     Confirm-Result ((Invoke-Tool $local @('doctor')).status -eq 'ready') 'consumer doctor'
     Confirm-Result ((Invoke-Change $offline $dir install).status -eq 'unchanged') 'not idempotent'
+    $ownedPath=Resolve-SafePath $dir '.agents/managed.json'
+    $originalManifest=[IO.File]::ReadAllBytes($ownedPath)
+    $owned=Read-AgentJson $ownedPath
+    $owned.files=@($owned.files|Where-Object path -ne '.agents/scripts/project-hooks.ps1')
+    Write-AgentJson $ownedPath $owned -Root $dir
+    Confirm-Result ((Invoke-Tool $local @('doctor') 2).message -match 'Missing managed asset.*project-hooks') 'partial manifest marked healthy'
+    $partial=Invoke-Deployment $offline $dir uninstall '' ''
+    Confirm-Rejected {Invoke-Deployment $offline $dir uninstall '' $partial.plan_digest -Apply} 'Missing managed asset'
+    $owned.version=[version]::new(6,0,1).ToString()
+    $owned.files=@($owned.files | Where-Object path -notin @('.agents/docs/agents/deployment.json','.agents/schemas/deployment.schema.json'))
+    Write-AgentJson $ownedPath $owned -Root $dir
+    Confirm-Result ((Get-ManifestGaps $offline $owned) -ceq 'Missing managed asset: .agents/scripts/project-hooks.ps1') 'pre-catalog version bypassed ownership'
+    [IO.File]::WriteAllBytes($ownedPath,$originalManifest)
     # Use a fresh checkout so Git cannot reuse the original worktree's stat cache.
     $null=Invoke-AgentGit $dir @('-c','core.autocrlf=false','add','--','AGENTS.md','.agents')
     $null=Invoke-AgentGit $dir @('-c','user.name=Fixture','-c','user.email=local@example.invalid',
@@ -195,10 +209,21 @@ function Test-Deployment {
     $broken=Get-JournalInfo $dir $change.transaction_id
     $broken.journal.status='applying'
     Write-AgentJson $broken.path $broken.journal -Root $dir
+    Confirm-Rejected {Invoke-Deployment $offline $dir rollback $change.transaction_id ''} 'Damaged'
+    # Simulate a hard stop before the deployment run was closed.
+    $backupPath=Get-RuntimePath $dir "ledger/artifacts/$($broken.owner.id).json"
+    $runPath=Get-RuntimePath $dir "ledger/runs/$($broken.owner.run_id).json"
+    $broken.owner.status='active';$broken.owner.completed_utc=$null
+    $broken.run.status='active';$broken.run.completed_utc=$null
+    Write-AgentJson $backupPath $broken.owner -Root $dir
+    Write-AgentJson $runPath $broken.run -Root $dir
     [IO.File]::Delete("$dir/AGENTS.md")
     Confirm-Result ((Invoke-Deployment $offline $dir upgrade '' '').conflicts.Count -gt 0) 'interrupted deployment'
     $null=Invoke-Change $offline $dir rollback $change.transaction_id
     Confirm-Result (-not (Test-Path -LiteralPath $local)) 'recover interrupted install'
+    $recovered=Read-AgentJson $backupPath
+    Confirm-Result ($recovered.status -eq 'completed' -and (Read-AgentJson $runPath).status -eq 'completed' -and
+        $recovered.retain_reasons -contains 'rollback dependency' -and -not $recovered.expires_utc) 'interrupted backup not closed and protected'
 }
 function Test-Marketplace {
     $env:CODEX_HOME=Join-Path $sandbox 'codex'
@@ -362,11 +387,12 @@ try{
     $env:TEMP=$sandbox;$env:TMP=$sandbox;$env:TMPDIR=$sandbox
     switch($Suite){
         core {Test-Core}
+        maintenance {Test-Maintenance}
         deployment {Test-Deployment}
         migration {Test-Migration}
         hooks {Test-Hooks}
         marketplace {Test-Marketplace}
-        platform {Test-Core;Test-Deployment;Test-Hooks}
+        platform {Test-Core;Test-Maintenance;Test-Deployment;Test-Hooks}
     }
     $ok=$true
     "Verified $Suite"

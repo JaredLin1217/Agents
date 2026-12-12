@@ -102,6 +102,16 @@
       "path": ".agents/schemas/config.schema.json"
     },
     {
+      "source": "schemas/deployment.schema.json",
+      "path": ".agents/schemas/deployment.schema.json",
+      "since": "6.0.2"
+    },
+    {
+      "source": "docs/agents/deployment.json",
+      "path": ".agents/docs/agents/deployment.json",
+      "since": "6.0.2"
+    },
+    {
       "source": "docs/agents/runtime-policy.json",
       "path": ".agents/docs/agents/runtime-policy.json"
     },

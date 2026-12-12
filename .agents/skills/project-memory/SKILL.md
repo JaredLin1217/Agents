@@ -15,5 +15,6 @@ Use task save with InputPath and ExpectedRevision (zero for new work). Include
 the latest correction, acceptance, boundaries, knowledge, receipt hashes and
 external actions. Resume rechecks Git, files, receipts and knowledge. Choose
 an explicit ID among multiple candidates. Do not repeat completed actions.
-Reconcile only reviewed orphan revisions with their digest and a reason.
+Reconcile a reviewed orphan or interrupted recorded completion with its exact
+revision, digest and reason. Never infer completion from elapsed time.
 Complete after acceptance. Planning and read-only runs never change memory.

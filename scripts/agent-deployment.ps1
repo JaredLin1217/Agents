@@ -6,51 +6,96 @@ function Assert-ManagedPath([string]$Path,[switch]$Migration){
     if($Migration -and $Path -cin @((Read-AgentJson "$PSScriptRoot/../migrations/v5/catalog.json").Values|ForEach-Object root)){return}
     throw "Protected or unowned deployment path: $Path"
 }
-function Get-DeploymentEntries([string]$Provider){
+function Get-DeploymentCatalog([string]$Provider){
     $catalog=Read-AgentJson (Resolve-SafePath $Provider 'docs/agents/deployment.json') (Resolve-SafePath $Provider 'schemas/deployment.schema.json')
     $seen=@{};$sources=@{}
     foreach($file in $catalog.files){
         Assert-ManagedPath $file.path
         if($seen[$file.path] -or $sources[$file.source] -or $file.path -eq '.agents/managed.json'){throw 'Invalid or duplicate catalog mapping.'}
         $seen[$file.path]=$true;$sources[$file.source]=$true
+    }
+    foreach($required in 'AGENTS.md','.agents/scripts/agents.ps1','.agents/.gitignore','.agents/schemas/managed.schema.json',
+                           '.agents/docs/agents/deployment.json','.agents/schemas/deployment.schema.json'){
+        if(-not $seen[$required]){throw "Incomplete deployment: $required"}
+    }
+    return $catalog.files
+}
+function Get-ManifestGaps([string]$Distribution,$Manifest){
+    $expected=@{};$installed=@{}
+    foreach($file in Get-DeploymentCatalog $Distribution){
+        if($file.Contains('since') -and [version]$Manifest.version -lt [version]$file.since){continue}
+        $expected[$file.path]=$file
+    }
+    foreach($file in $Manifest.files){
+        if(-not $expected.ContainsKey($file.path) -or $expected[$file.path].path -cne $file.path -or
+           $expected[$file.path].source -cne $file.source -or $installed.ContainsKey($file.path)){
+            "Unrecognized or duplicate managed entry: $($file.path)"
+        }
+        $installed[$file.path]=$true
+    }
+    foreach($path in $expected.Keys|Sort-Object){if(-not $installed.ContainsKey($path)){"Missing managed asset: $path"}}
+}
+function Get-DeploymentEntries([string]$Provider){
+    foreach($file in Get-DeploymentCatalog $Provider){
         $src=$file.source
         if((Test-Path -LiteralPath (Join-Path $Provider 'plugin.json')) -and $src.StartsWith('.agents/skills/')){$src=$src.Substring(8)}
         $sha=Get-AgentHash (Resolve-SafePath $Provider $src)
         if($sha -eq 'missing'){throw "Missing payload: $src"}
         [ordered]@{source=$file.source;path=$file.path;sha256=$sha}
     }
-    foreach($required in 'AGENTS.md','.agents/scripts/agents.ps1','.agents/.gitignore','.agents/schemas/managed.schema.json'){
-        if(-not $seen[$required]){throw "Incomplete deployment: $required"}
-    }
 }
 function Assert-Consumer([string]$Root){
     $manifest=Read-AgentJson (Resolve-SafePath $Root '.agents/managed.json') "$PSScriptRoot/../schemas/managed.schema.json"
-    $seen=@{}
+    $gaps=@(Get-ManifestGaps (Split-Path -Parent $PSScriptRoot) $manifest)
+    if($gaps.Count){throw ($gaps -join ', ')}
     $checkout=@{paths=$manifest.files.path}
     foreach($file in $manifest.files){
         Assert-ManagedPath $file.path
-        if($file.path -eq '.agents/managed.json'){throw 'A manifest cannot own itself.'}
-        if($seen[$file.path] -or -not (Test-CheckoutHash $Root $file.path $file.sha256 $checkout)){throw "Manifest drift: $($file.path)"}
-        $seen[$file.path]=$true
-    }
-    foreach($required in 'AGENTS.md','.agents/scripts/agents.ps1','.agents/.gitignore','.agents/schemas/managed.schema.json'){
-        if(-not $seen[$required]){throw "Missing managed asset: $required"}
+        if(-not (Test-CheckoutHash $Root $file.path $file.sha256 $checkout)){throw "Manifest drift: $($file.path)"}
     }
     $null=Get-ProjectSettings $Root
     return $manifest
 }
 function Get-JournalInfo([string]$Target,[string]$Id){
     if($Id -notmatch '^deploy-[a-f0-9]{32}$'){throw 'Invalid deployment transaction.'}
-    $pointer=Read-AgentJson (Get-RuntimePath $Target "ledger/deployments/$Id.json")
+    $pointerPath=Get-RuntimePath $Target "ledger/deployments/$Id.json"
+    $pointer=Read-AgentJson $pointerPath
     $path=Get-RuntimePath $Target "runs/$($pointer.run_id)/backup/journal.json"
     $journal=Read-AgentJson $path
     $owner=Read-AgentJson (Get-RuntimePath $Target "ledger/artifacts/$($pointer.artifact_id).json")
-    if($journal.id -ne $Id -or $owner.category -ne 'backup' -or $owner.run_id -ne $pointer.run_id -or
+    $run=Read-AgentJson (Get-RuntimePath $Target "ledger/runs/$($pointer.run_id).json")
+    if($journal.id -cne $Id -or $owner.id -cne $pointer.artifact_id -or $owner.category -ne 'backup' -or $owner.run_id -cne $pointer.run_id -or
+        $run.id -cne $pointer.run_id -or $run.path -cne ".agents/runtime/runs/$($pointer.run_id)" -or
+        $owner.status -notin 'active','interrupted','completed' -or $run.status -notin 'active','interrupted','completed' -or
         $owner.path -ne ".agents/runtime/runs/$($pointer.run_id)/backup" -or -not $owner.retain_reasons.Count -or
         (Get-TextHash (ConvertTo-AgentCanonicalJson $journal.entries)) -ne $pointer.digest){throw 'Invalid or retired backup.'}
-    if($owner.status -ne 'active' -and $journal.status -ne 'applying' -and
-        -not(Test-RuntimeArtifactFootprint $owner (Get-RuntimeFootprint $Target $owner.path))){throw 'Damaged deployment backup.'}
-    return @{path=$path;owner=$owner;journal=$journal}
+    $tree=Get-RuntimeFootprint $Target $owner.path
+    if($tree.items.Count -ne 2){throw 'Unexpected deployment backup content.'}
+    $resuming=$pointer.Contains('rollback')
+    if($resuming){
+        $hash=Get-AgentHash $path
+        $expected=if($journal.status -eq 'rolled_back'){$pointer.rollback.final}else{$pointer.rollback.original}
+        if($hash -cne $expected){throw 'Damaged rollback journal.'}
+    }elseif($owner.status -ne 'active' -and -not(Test-RuntimeArtifactFootprint $owner $tree)){throw 'Damaged deployment backup.'}
+    return @{path=$path;owner=$owner;journal=$journal;pointer=$pointer;pointer_path=$pointerPath;run=$run;resuming=$resuming}
+}
+function Complete-DeploymentRollback([string]$Target,$Info,$Guard){
+    Assert-RuntimeLock $Target $Guard
+    $owner=$Info.owner;$run=$Info.run
+    $tree=Get-RuntimeFootprint $Target $owner.path
+    if($tree.items.Count -ne 2 -or (Get-AgentHash $Info.path) -cne $Info.pointer.rollback.final){throw 'Rollback journal changed.'}
+    $owner.sha256=$tree.digest;$owner.items=$tree.items
+    $owner.retain_reasons=@($owner.retain_reasons|Where-Object {$_ -ne 'unresolved-interrupted'})
+    if($owner.retain_reasons -notcontains 'rollback dependency'){$owner.retain_reasons+=@('rollback dependency')}
+    $owner.status='completed';$owner.expires_utc=$null
+    if(-not $owner.completed_utc){$owner.completed_utc=[DateTimeOffset]::UtcNow.ToString('o')}
+    Write-AgentJson (Get-RuntimePath $Target "ledger/artifacts/$($owner.id).json") $owner -Root $Target
+    if($run.status -ne 'completed'){
+        $run.status='completed';$run.completed_utc=$owner.completed_utc
+        Write-AgentJson (Get-RuntimePath $Target "ledger/runs/$($run.id).json") $run -Root $Target
+    }
+    $Info.pointer.Remove('rollback')
+    Write-AgentJson $Info.pointer_path $Info.pointer -Root $Target
 }
 function Add-PlanItem($Plan,[string]$Path,[string]$Hash,[string]$Source='',[hashtable]$Checkout){
     $before=Get-AgentHash (Resolve-SafePath $Plan.identity.root $Path)
@@ -112,14 +157,16 @@ function Get-DeploymentPlan([string]$Provider,[string]$Target,[string]$Operation
     foreach($f in Get-ChildItem -LiteralPath (Get-RuntimePath $Target 'ledger/deployments') -File -ErrorAction SilentlyContinue){
         $pointer=Read-AgentJson (Resolve-SafePath $Target ([IO.Path]::GetRelativePath($Target,$f.FullName).Replace('\','/')))
         $journal=Get-RuntimePath $Target "runs/$($pointer.run_id)/backup/journal.json"
-        if((Test-Path -LiteralPath $journal) -and (Read-AgentJson $journal).status -eq 'applying' -and
+        if(($pointer.Contains('rollback') -or ((Test-Path -LiteralPath $journal) -and (Read-AgentJson $journal).status -eq 'applying')) -and
             ($Operation -ne 'rollback' -or $Id -ne $f.BaseName)){$plan.conflicts+="Interrupted transaction: $($f.BaseName)"}
     }
     if($Operation -eq 'rollback'){
         $info=Get-JournalInfo $Target $Id
         $j=$info.journal
-        if($j.status -notin 'committed','applying'){throw 'Already rolled back.'}
+        if($j.status -notin 'committed','applying' -and -not ($j.status -eq 'rolled_back' -and $info.resuming)){throw 'Already rolled back.'}
         $plan.journal_sha256=Get-AgentHash $info.path
+        $plan.pointer_sha256=Get-AgentHash $info.pointer_path
+        if($info.resuming){$plan.review+='Resume the recorded rollback. Only original or deployed bytes are accepted.'}
         $plan.remove_empty_task_runs=@(Get-ImportedTaskRoots $j)
         foreach($path in $plan.remove_empty_task_runs){
             Assert-ImportedTaskTree $Target $path $j
@@ -138,7 +185,7 @@ function Get-DeploymentPlan([string]$Provider,[string]$Target,[string]$Operation
                 $data[$item.path]=$bytes
             }
             $current=Get-AgentHash (Resolve-SafePath $Target $item.path)
-            if($current -ne $item.after -and ($j.status -ne 'applying' -or $current -ne $item.before)){$plan.conflicts+="Rollback drift: $($item.path)"}
+            if($current -ne $item.after -and (($j.status -ne 'applying' -and -not $info.resuming) -or $current -ne $item.before)){$plan.conflicts+="Rollback drift: $($item.path)"}
             if($item.path -eq '.agents/.gitignore' -and $item.before -eq 'missing'){
                 # Keep the journal and other retained runtime state out of Git.
                 $plan.review+='Runtime ignore rule will remain in place.'
@@ -163,6 +210,7 @@ function Get-DeploymentPlan([string]$Provider,[string]$Target,[string]$Operation
             }else{
                 $old=Read-AgentJson $manifest "$Provider/schemas/managed.schema.json"
                 if([version]$old.version -gt [version]$plan.version){throw 'Downgrade requires rollback.'}
+                $plan.conflicts+=@(Get-ManifestGaps $Provider $old)
             }
         }elseif($Operation -ne 'install'){throw 'A managed project is required.'}
         foreach($f in $old.files){
@@ -180,15 +228,20 @@ function Get-DeploymentPlan([string]$Provider,[string]$Target,[string]$Operation
                 Add-PlanItem $plan $f.path $f.sha256 $f.source $checkout
             }
             $settings=Resolve-SafePath $Target '.agents/config.json'
+            $plan.settings_sha256=Get-AgentHash $settings
             if(-not(Test-Path -LiteralPath $settings)){
+                if(-not $migration -and (Test-Path -LiteralPath $manifest)){
+                    $plan.conflicts+='Missing .agents/config.json. Restore reviewed project settings before upgrading.'
+                }
                 $checks=@()
                 if($migration -and (Test-Path -LiteralPath (Resolve-SafePath $Target 'agents.json'))){
                     $priorConfig=Read-AgentJson (Resolve-SafePath $Target 'agents.json')
                     if($priorConfig.Contains('consumer_checks')){$checks=$priorConfig.consumer_checks}
                 }
                 $data['.agents/config.json']=Get-JsonBytes @{schema_version='agents-config/v6';consumer_checks=$checks}
-            }else{$null=Read-AgentJson $settings "$Provider/schemas/config.schema.json"}
+            }else{$checks=(Read-AgentJson $settings "$Provider/schemas/config.schema.json").consumer_checks}
             if($data.ContainsKey('.agents/config.json') -and -not (Test-Json -Json ([Text.Encoding]::UTF8.GetString($data['.agents/config.json'])) -SchemaFile "$Provider/schemas/config.schema.json")){throw 'Review old wrapper configuration.'}
+            try{Assert-ProjectChecks $Target $checks}catch{$plan.conflicts+=$_.Exception.Message}
             $data['.agents/managed.json']=Get-JsonBytes @{schema_version='agents-managed/v6';version=$plan.version;layout='dot-agents-layout';files=$new}
             foreach($key in $data.Keys | Sort-Object){if($key -ne '.agents/managed.json'){Add-PlanItem $plan $key (Get-BytesHash $data[$key])}}
         }
@@ -224,15 +277,25 @@ function Invoke-Deployment([string]$Provider,[string]$Target,[string]$Operation,
     if($ExpectedDigest -cne $preview.plan_digest){throw 'Missing or stale preview digest.'}
     $lock=Enter-RuntimeLock $Target deployment
     $script:HoldingDeployLock=$true
-    $run=$null
+    $run=$null;$guard=$null
     try {
         $fresh=Get-DeploymentPlan $Provider $Target $Operation $Id
         if($fresh.plan.plan_digest -cne $ExpectedDigest -or $fresh.plan.conflicts.Count){throw 'Deployment changed after preview.'}
         $ops=@($fresh.plan.operations|Where-Object action -ne unchanged)
         if(-not $ops.Count -and $Operation -ne 'rollback'){return @{status='unchanged';plan_digest=$ExpectedDigest}}
+        $guard=Enter-RuntimeLock $Target
         if($Operation -eq 'rollback'){
             $info=Get-JournalInfo $Target $Id
             $journal=$info.journal;$journalPath=$info.path;$backup=$info.owner
+            if((Get-AgentHash $info.path) -cne $fresh.plan.journal_sha256 -or (Get-AgentHash $info.pointer_path) -cne $fresh.plan.pointer_sha256){throw 'Rollback changed after review.'}
+            $members=@(Read-RunArtifacts $Target $info.run)
+            if($members.Count -ne 1 -or $members[0].id -cne $backup.id){throw 'Ambiguous backup ownership.'}
+            $journal.status='rolled_back'
+            $finalBytes=Get-JsonBytes $journal
+            if(-not $info.resuming){
+                $info.pointer.rollback=@{original=$fresh.plan.journal_sha256;final=(Get-BytesHash $finalBytes);digest=$ExpectedDigest}
+                Write-AgentJson $info.pointer_path $info.pointer -Root $Target
+            }elseif((Get-BytesHash $finalBytes) -cne $info.pointer.rollback.final){throw 'Rollback content changed.'}
             [array]::Reverse($ops)
         }else{
             $entries=@(foreach($op in $ops){
@@ -247,7 +310,7 @@ function Invoke-Deployment([string]$Provider,[string]$Target,[string]$Operation,
             })
             $Id='deploy-'+[guid]::NewGuid().ToString('N')
             $run=New-AgentRun $Target "Deployment $Id" 'deploy'
-            $backup=Register-AgentArtifact -Root $Target -RunId $run.id -Path "$($run.path)/backup" -Category backup -Purpose 'Rollback journal with original bytes' -RetainReasons @('rollback dependency')
+            $backup=Register-AgentArtifact -Root $Target -RunId $run.id -Path "$($run.path)/backup" -Category backup -Purpose 'Rollback journal with original bytes' -RetainReasons @('rollback dependency') -RuntimeLock $guard
             $journalPath=Resolve-SafePath $Target "$($backup.path)/journal.json"
             $journal=@{id=$Id;status='applying';operation=$Operation;entries=$entries;plan_digest=$ExpectedDigest}
             Write-AgentJson $journalPath $journal -NoClobber -Root $Target
@@ -297,20 +360,24 @@ function Invoke-Deployment([string]$Provider,[string]$Target,[string]$Operation,
             $null=Assert-Consumer $Target
             $null=[IO.Directory]::CreateDirectory((Resolve-SafePath $Target '.agents/memory/entries'))
         }
-        $journal.status=if($Operation -eq 'rollback'){'rolled_back'}else{'committed'}
-        Write-AgentJson $journalPath $journal -Root $Target
-        if($run){$null=Complete-AgentRun $Target $run.id}
-        else{
-            $tree=Get-RuntimeFootprint $Target $backup.path
-            $backup.sha256=$tree.digest;$backup.items=$tree.items
-            Write-AgentJson (Get-RuntimePath $Target "ledger/artifacts/$($backup.id).json") $backup -Root $Target
+        if($run){
+            $journal.status='committed'
+            Write-AgentJson $journalPath $journal -Root $Target
+            $null=Complete-AgentRun $Target $run.id -RuntimeLock $guard
+        }else{
+            foreach($op in $fresh.plan.operations){
+                if((Get-AgentHash (Resolve-SafePath $Target $op.path)) -cne $op.after){throw 'Rollback result changed before finalization.'}
+            }
+            Write-AgentJson -Path $journalPath -Bytes $finalBytes -Root $Target
+            Complete-DeploymentRollback $Target $info $guard
         }
         Add-RuntimeEvent $Target $Id $journal.status @{operation=$Operation;plan_digest=$ExpectedDigest}
         return @{status=$journal.status;transaction_id=$Id;artifact_id=$backup.id;plan_digest=$ExpectedDigest;changed_paths=@($ops|ForEach-Object path)}
     }catch{
-        if($run -and (Read-AgentJson (Get-RuntimePath $Target "ledger/runs/$($run.id).json")).status -eq 'active'){$null=Complete-AgentRun $Target $run.id interrupted}
+        if($run -and (Read-AgentJson (Get-RuntimePath $Target "ledger/runs/$($run.id).json")).status -eq 'active'){$null=Complete-AgentRun $Target $run.id interrupted -RuntimeLock $guard}
         throw
     }finally{
+        if($guard){Exit-RuntimeLock $guard}
         $script:HoldingDeployLock=$false
         Exit-RuntimeLock $lock
     }
