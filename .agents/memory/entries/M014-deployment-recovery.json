@@ -1,0 +1,78 @@
+{
+  "schema_version": "agents-knowledge/v6",
+  "id": "M014-deployment-recovery",
+  "key": "deployment-checkout-recovery",
+  "type": "fact",
+  "conclusion": "When checking a distribution, use a separate Git clone without local runtime or memory folders. Check both layout migrations with an active task, rollback and retry. An empty task directory from an earlier rollback requires matching task hashes and a verified journal before reuse.",
+  "scope": "Agents 6.0.1 deployment and maintenance tests",
+  "modules": [
+    "deployment",
+    "migration",
+    "validation"
+  ],
+  "tags": [
+    "rollback",
+    "checkout",
+    "line-endings",
+    "idempotency"
+  ],
+  "files": [
+    "tests/test-workflow.ps1",
+    "migrations/v5/import.ps1",
+    "scripts/agent-deployment.ps1",
+    "scripts/agent-core.ps1",
+    "scripts/agent-checks.ps1"
+  ],
+  "sources": [
+    {
+      "path": "tests/test-workflow.ps1",
+      "sha256": "a0bb36277ba871513e5990827fcd3aaa749d1578605d9f9fbe8bd267c62f941b",
+      "locator": "Deployment recovery, checkout content and validation contracts",
+      "kind": "file_snapshot",
+      "commit": "185460337442805687c63d55d7edb224e8a330c4"
+    },
+    {
+      "path": "migrations/v5/import.ps1",
+      "sha256": "42f8063e273378e827949974fe7fc6e188c88dd64394678b701659c7c8ed05ba",
+      "locator": "Deployment recovery, checkout content and validation contracts",
+      "kind": "file_snapshot",
+      "commit": "185460337442805687c63d55d7edb224e8a330c4"
+    },
+    {
+      "path": "scripts/agent-deployment.ps1",
+      "sha256": "fc7735e1c17df01ea2877bc5ee98d878e33b3de402e18cd24bfd89b238fc770a",
+      "locator": "Deployment recovery, checkout content and validation contracts",
+      "kind": "file_snapshot",
+      "commit": "185460337442805687c63d55d7edb224e8a330c4"
+    },
+    {
+      "path": "scripts/agent-core.ps1",
+      "sha256": "7084b3f81fef46f0670e16b7f75824131a94d7f69f7a3abc22c3e0202dfebdc9",
+      "locator": "Deployment recovery, checkout content and validation contracts",
+      "kind": "file_snapshot",
+      "commit": "185460337442805687c63d55d7edb224e8a330c4"
+    },
+    {
+      "path": "scripts/agent-checks.ps1",
+      "sha256": "41c50567e1e312ad511978483fb9f2af7291a7706ba5a864e279879dabd2092b",
+      "locator": "Deployment recovery, checkout content and validation contracts",
+      "kind": "file_snapshot",
+      "commit": "185460337442805687c63d55d7edb224e8a330c4"
+    }
+  ],
+  "verified_utc": "2026-12-12T03:07:17.7667754+00:00",
+  "verification": {
+    "method": "Verify managed hashes, protected recovery and fresh Git clones in isolated projects",
+    "summary": "Both v5 layouts, a new install and a v6 upgrade passed the consumer checks. Fresh clones passed with Git newline conversion. Regression checks cover rollback and unknown data refusal.",
+    "result": "passed",
+    "reviewed_by": "Codex"
+  },
+  "freshness": {
+    "review_after_utc": null
+  },
+  "status": "active",
+  "supersedes": [],
+  "retracts": [],
+  "sensitive": false,
+  "reusable": true
+}
