@@ -128,6 +128,39 @@ function Get-TextHash {
     param([string]$Text)
     return [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($Text))).ToLowerInvariant()
 }
+function Get-CheckoutTextHash([string]$Root,[string]$Path,[hashtable]$Cache){
+    # An alternate line ending is valid only for a tracked, regular text file
+    # whose LF bytes match the stage-zero Git blob. Preserve every other byte.
+    if(-not $Cache.ContainsKey('textIndex')){
+        $Cache.textIndex=[Collections.Generic.Dictionary[string,string]]::new([StringComparer]::Ordinal)
+        $paths=if($Cache['paths']){$Cache.paths}else{$Path}
+        foreach($line in Invoke-AgentGit $Root (@('--literal-pathspecs','ls-files','--stage','--eol','--')+@($paths))){
+            if($line -cmatch '^100(?:644|755) ([a-f0-9]{40}(?:[a-f0-9]{24})?) 0\ti/lf\s+w/(?:crlf|lf)\s+attr/[^\t]*\t(.+)$'){
+                $Cache.textIndex[$Matches[2]]=$Matches[1]
+            }
+        }
+    }
+    if(-not $Cache.textIndex.ContainsKey($Path)){return}
+    $file=Resolve-SafePath $Root $Path
+    if(-not [IO.File]::Exists($file)){return}
+    $raw=[Text.Encoding]::Latin1.GetString([IO.File]::ReadAllBytes($file))
+    if($raw.Contains([char]0) -or $raw -match '\r(?!\n)'){return}
+    $crlf=[string][char]13+[char]10
+    $lf=$raw.Replace($crlf,[string][char]10)
+    $windows=$lf.Replace([string][char]10,$crlf)
+    if(-not $raw.Equals($lf) -and -not $raw.Equals($windows)){return}
+    $index=$Cache.textIndex[$Path]
+    $blob=[Text.Encoding]::Latin1.GetBytes("blob $($lf.Length)"+[char]0+$lf)
+    $id=if($index.Length -eq 40){[Convert]::ToHexString([Security.Cryptography.SHA1]::HashData($blob))}else{Get-BytesHash $blob}
+    if($id -ne $index){return}
+    $alternate=if($raw.Equals($lf)){$windows}else{$lf}
+    return Get-BytesHash ([Text.Encoding]::Latin1.GetBytes($alternate))
+}
+function Test-CheckoutHash([string]$Root,[string]$Path,[string]$Expected,[hashtable]$Cache){
+    $hash=Get-AgentHash (Resolve-SafePath $Root $Path)
+    if($hash -ceq $Expected){return $true}
+    return $hash -ne 'missing' -and (Get-CheckoutTextHash $Root $Path $Cache) -ceq $Expected
+}
 function ConvertTo-AgentCanonicalValue($Value) {
     if($Value -is [Collections.IDictionary]) {
         $ordered=[ordered]@{};$keys=[string[]]@($Value.Keys);[Array]::Sort($keys,[StringComparer]::Ordinal)
@@ -148,7 +181,8 @@ function Invoke-AgentGit {
     param([string]$Root, [string[]]$Arguments)
     $out = @(& git -c core.quotepath=false -c core.longpaths=true -C $Root @Arguments 2>&1)
     if ($LASTEXITCODE -ne 0) { throw "git $($Arguments -join ' ') failed: $($out -join ' ')" }
-    return $out
+    # Keep a successful command's stderr diagnostics out of path and hash data.
+    return @($out | Where-Object { $_ -is [string] })
 }
 function Get-AgentFiles {
     param([string]$Root)

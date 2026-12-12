@@ -16,6 +16,14 @@ validate changed. Without paths Changed inspects staged, unstaged and new paths.
 Use validate checkpoint once for a handoff. Check the returned receipt and scope.
 A narrow check cannot establish full coverage. The release gate is separate.
 
+## After a fresh checkout
+
+Run the installed doctor before upgrading. Git can change LF to CRLF on
+checkout. Ownership checks accept a different line ending only when the
+normalized bytes match the Git index and the alternate bytes match the saved
+hash. Edits and mixed line endings still require review. Preview an upgrade
+with the distribution CLI. A current installation should need no changes.
+
 ## Project checks
 
 Only add reviewed local PowerShell wrappers to .agents/config.json. A check is

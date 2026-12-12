@@ -27,7 +27,10 @@ function Get-WorkPlan([string]$Root,[string]$Role,[string[]]$Paths,[string]$Obje
             @(Get-AgentFiles $Root|Where-Object {$_ -ne $except})
         }else{
             $owned=Read-AgentJson (Resolve-SafePath $Root '.agents/managed.json') (Get-AgentAsset $Root 'schemas/managed.schema.json')
-            @($owned.files.path)+@('.agents/managed.json','.agents/config.json')+@(Invoke-AgentGit $Root @('ls-files','--cached','--others','--exclude-standard','--','.agents/memory/entries'))
+            $memory='.agents/memory/entries'
+            $options=@('ls-files','--cached')
+            if([IO.Directory]::Exists((Resolve-SafePath $Root $memory))){$options+=@('--others','--exclude-standard')}
+            @($owned.files.path)+@('.agents/managed.json','.agents/config.json')+@(Invoke-AgentGit $Root ($options+@('--',$memory)))
         }
         $selected=@(if($Profile -eq 'Checkpoint'){$all}
             elseif($Paths.Count){$Paths}

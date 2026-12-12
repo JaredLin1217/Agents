@@ -18,3 +18,15 @@ Ignored provenance and the runtime ignore rule stay available. Retire backups ex
 rollback window is closed. An uninstall uses the same preview and apply sequence
 with deploy uninstall. It preserves project knowledge, configuration and runtime.
 Removing the marketplace plugin does not uninstall project files.
+
+## Retry a migration
+
+Check the restored manifest and original task revisions. The deployment journal
+and backup stay protected. A v5 inventory may flag these newer records as
+unknown. Keep them in place and use the current distribution for recovery.
+
+Preview `deploy migrate` again and use the new digest. After a 6.0.0 rollback,
+an empty imported task directory may remain. The distribution checks the
+rolled-back transaction and every original task hash before reusing that
+directory. Extra content or a changed task requires review. Never clear the
+runtime directory to bypass this check.

@@ -151,15 +151,36 @@ function Test-Deployment {
     $local=Join-Path $dir '.agents/scripts/agents.ps1'
     Confirm-Result ((Invoke-Tool $local @('doctor')).status -eq 'ready') 'consumer doctor'
     Confirm-Result ((Invoke-Change $offline $dir install).status -eq 'unchanged') 'not idempotent'
+    # Use a fresh checkout so Git cannot reuse the original worktree's stat cache.
+    $null=Invoke-AgentGit $dir @('-c','core.autocrlf=false','add','--','AGENTS.md','.agents')
+    $null=Invoke-AgentGit $dir @('-c','user.name=Fixture','-c','user.email=local@example.invalid',
+        '-c',"core.hooksPath=$sandbox/no-hooks",'commit','--no-gpg-sign','-qm','Fixture')
+    $clone=Join-Path $sandbox 'CRLF checkout'
+    $null=Invoke-AgentGit $sandbox @('-c',"core.hooksPath=$sandbox/no-hooks",'clone','--quiet','--no-local',
+        '-c','core.autocrlf=true','--',$dir,$clone)
+    $rules=Resolve-SafePath $clone 'AGENTS.md'
+    $crlf=[IO.File]::ReadAllText($rules)
+    Confirm-Result ($crlf.Contains([string][char]13+[char]10)) 'missing Git newline conversion'
+    $null=Assert-Consumer $clone
+    Confirm-Result ((Invoke-Change $offline $clone upgrade).status -eq 'unchanged') 'checkout rewrite'
+    Confirm-Result (-not (Test-Path -LiteralPath "$clone/.agents/memory")) 'clone should start without local memory'
+    $checked=Invoke-Tool "$clone/.agents/scripts/agents.ps1" @('validate','checkpoint','-Scope','Consumer')
+    Confirm-Result ($checked.clean -and $checked.result -eq 'passed' -and
+        (Test-Path -LiteralPath (Resolve-SafePath $clone $checked.receipt_path))) 'clean checkout checkpoint'
+    [IO.File]::AppendAllText($rules,'user addition')
+    Confirm-Rejected {Assert-Consumer $clone} 'Manifest drift'
+    Confirm-Result ((Invoke-Deployment $offline $clone upgrade '' '').conflicts.Count -gt 0) 'checkout drift'
+    [IO.File]::WriteAllText($rules,$crlf)
     $manifest=Get-AgentHash "$dir/.agents/managed.json"
     $settings=Get-AgentHash "$dir/.agents/config.json"
     Write-Fixture $dir '.agents/memory/entries/owned.txt' 'retained'
     $spec=Read-AgentJson "$offline/agents.json"
-    $spec.version='6.0.1'
+    $current=[version]$spec.version
+    $spec.version=[version]::new($current.Major,$current.Minor,$current.Build+1).ToString()
     Write-Fixture $offline agents.json ($spec|ConvertTo-Json -Depth 8)
     Write-Fixture $offline AGENTS.md ('upgrade'+[char]13+[char]10)
     $upgrade=Invoke-Change $offline $dir upgrade
-    Confirm-Result ((Get-AgentVersion $dir) -eq '6.0.1') 'version upgrade'
+    Confirm-Result ((Get-AgentVersion $dir) -eq $spec.version) 'version upgrade'
     $info=Get-JournalInfo $dir $upgrade.transaction_id
     $bytes=[IO.File]::ReadAllBytes($info.path)
     [IO.File]::AppendAllText($info.path,' ')
@@ -302,9 +323,34 @@ function Test-Migration {
         Confirm-Result ((Get-AgentHash (Join-Path $dir $old)) -eq $hash) 'original retained'
         if($layout -eq 'root'){Confirm-Result (-not (Test-Path -LiteralPath "$dir/scripts/agents.ps1")) 'retired owned path'}
         Confirm-Result ([IO.File]::ReadAllText("$dir/scripts/unowned.ps1") -ceq 'retain') 'unmanaged files'
+        $imported=Read-AgentJson (Get-RuntimePath $dir "state/tasks/$($state.id).json")
+        $tree=".agents/runtime/runs/$($imported.run_id)"
+        $extra="$tree/task/local.txt"
+        Write-Fixture $dir $extra 'untracked data'
+        Confirm-Rejected {Invoke-Deployment $provider $dir rollback $result.transaction_id ''} 'Unexpected content'
+        Confirm-Result ([IO.File]::ReadAllText("$dir/$extra") -ceq 'untracked data') 'local data changed'
+        [IO.File]::Delete((Resolve-SafePath $dir $extra))
         $null=Invoke-Change $provider $dir rollback $result.transaction_id
         Confirm-Result ((Get-AgentHash (Join-Path $dir $destination)) -eq $before) 'predecessor restored'
         Confirm-Result ((Read-AgentJson "$dir/.agents/managed.json").schema_version -eq 'agents-managed/v5') 'prior manifest restored'
+        Confirm-Result (-not (Test-Path -LiteralPath "$dir/$tree")) 'abandoned imported task run'
+        if($layout -eq 'root'){
+            # Simulate the empty task directory left by an older rollback.
+            $null=[IO.Directory]::CreateDirectory((Resolve-SafePath $dir "$tree/task"))
+            $retry=Invoke-Deployment $provider $dir migrate '' ''
+            Confirm-Result (($retry.review -join ' ') -match 'verified empty task') 'residue provenance'
+            Write-Fixture $dir $extra 'preserve'
+            Confirm-Rejected {Invoke-Deployment $provider $dir migrate '' $retry.plan_digest -Apply} 'Unexpected content'
+            Confirm-Result ([IO.File]::ReadAllText("$dir/$extra") -ceq 'preserve') 'unsafe residue removal'
+            [IO.File]::Delete((Resolve-SafePath $dir $extra))
+        }
+        $null=Invoke-Change $provider $dir migrate
+        $null=Assert-Consumer $dir
+        $resumed=Resume-AgentTask $dir $state.id
+        Confirm-Result ($resumed.checkpoint.external_actions[0].evidence -eq 'fixture' -and -not $resumed.gaps.Count) 'remigration task recovery'
+        $inventory=Get-RuntimeInventory $dir
+        Confirm-Result (-not $inventory.issues.Count -and -not $inventory.unknown.Count) 'remigration inventory'
+        Confirm-Result ((Invoke-Change $provider $dir upgrade).status -eq 'unchanged') 'repeated upgrade changed files'
     }
     }finally{$zip.Dispose()}
 }

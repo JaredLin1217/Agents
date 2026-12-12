@@ -26,10 +26,11 @@ function Get-DeploymentEntries([string]$Provider){
 function Assert-Consumer([string]$Root){
     $manifest=Read-AgentJson (Resolve-SafePath $Root '.agents/managed.json') "$PSScriptRoot/../schemas/managed.schema.json"
     $seen=@{}
+    $checkout=@{paths=$manifest.files.path}
     foreach($file in $manifest.files){
         Assert-ManagedPath $file.path
         if($file.path -eq '.agents/managed.json'){throw 'A manifest cannot own itself.'}
-        if($seen[$file.path] -or (Get-AgentHash (Resolve-SafePath $Root $file.path)) -ne $file.sha256){throw "Manifest drift: $($file.path)"}
+        if($seen[$file.path] -or -not (Test-CheckoutHash $Root $file.path $file.sha256 $checkout)){throw "Manifest drift: $($file.path)"}
         $seen[$file.path]=$true
     }
     foreach($required in 'AGENTS.md','.agents/scripts/agents.ps1','.agents/.gitignore','.agents/schemas/managed.schema.json'){
@@ -51,10 +52,48 @@ function Get-JournalInfo([string]$Target,[string]$Id){
         -not(Test-RuntimeArtifactFootprint $owner (Get-RuntimeFootprint $Target $owner.path))){throw 'Damaged deployment backup.'}
     return @{path=$path;owner=$owner;journal=$journal}
 }
-function Add-PlanItem($Plan,[string]$Path,[string]$Hash,[string]$Source=''){
+function Add-PlanItem($Plan,[string]$Path,[string]$Hash,[string]$Source='',[hashtable]$Checkout){
     $before=Get-AgentHash (Resolve-SafePath $Plan.identity.root $Path)
+    if($Checkout -and $before -ne 'missing' -and $before -cne $Hash -and
+       (Get-CheckoutTextHash $Plan.identity.root $Path $Checkout) -ceq $Hash){
+        $Hash=$before
+    }
     $action=if($before -eq $Hash){'unchanged'}elseif($Hash -eq 'missing'){'delete'}elseif($before -eq 'missing'){'create'}else{'update'}
     $Plan.operations+=@([ordered]@{action=$action;path=$Path;source=$Source;before=$before;after=$Hash})
+}
+# Only a verified migration journal may identify a newly created task tree.
+# Deployment backups and the original predecessor run are never candidates.
+function Get-ImportedTaskRoots($Journal){
+    if($Journal.operation -ne 'migrate'){return}
+    $created=@{}
+    foreach($item in $Journal.entries){
+        if($item.before -eq 'missing'){$created[$item.path]=$true}
+    }
+    foreach($path in $created.Keys | Sort-Object){
+        if($path -cnotmatch '^\.agents/runtime/runs/run-([0-9a-f]{32})/task/revision-1\.json$'){continue}
+        $token=$Matches[1]
+        if(-not $created[".agents/runtime/ledger/v6/runs/run-$token.json"] -or
+           -not $created[".agents/runtime/ledger/v6/artifacts/artifact-$token.json"]){
+            throw 'Incomplete task ownership in migration journal.'
+        }
+        ".agents/runtime/runs/run-$token"
+    }
+}
+function Assert-ImportedTaskTree([string]$Root,[string]$RunPath,$Journal,[switch]$Empty){
+    $dir=Resolve-SafePath $Root $RunPath
+    if(-not (Test-Path -LiteralPath $dir)){return}
+    $allowed=@{}
+    if(-not $Empty){
+        foreach($entry in $Journal.entries){
+            if($entry.before -eq 'missing' -and $entry.path.StartsWith("$RunPath/task/",[StringComparison]::Ordinal) -and
+               $entry.path -cmatch '/revision-[1-9][0-9]*\.json$'){$allowed[$entry.path]=$true}
+        }
+    }
+    foreach($item in (Get-RuntimeFootprint $Root $RunPath -PathsOnly).items){
+        if($item.kind -eq 'directory' -and $item.path -cin @($RunPath,"$RunPath/task")){continue}
+        if($item.kind -eq 'file' -and $allowed[$item.path]){continue}
+        throw "Unexpected content in imported task: $($item.path)"
+    }
 }
 function Get-DeploymentPlan([string]$Provider,[string]$Target,[string]$Operation,[string]$Id){
     $identity=Get-AgentIdentity $Target
@@ -81,6 +120,10 @@ function Get-DeploymentPlan([string]$Provider,[string]$Target,[string]$Operation
         $j=$info.journal
         if($j.status -notin 'committed','applying'){throw 'Already rolled back.'}
         $plan.journal_sha256=Get-AgentHash $info.path
+        $plan.remove_empty_task_runs=@(Get-ImportedTaskRoots $j)
+        foreach($path in $plan.remove_empty_task_runs){
+            Assert-ImportedTaskTree $Target $path $j
+        }
         $seen=@{}
         foreach($item in $j.entries){
             if($seen[$item.path]){throw 'Duplicate rollback destination.'}
@@ -104,11 +147,13 @@ function Get-DeploymentPlan([string]$Provider,[string]$Target,[string]$Operation
             Add-PlanItem $plan $item.path $item.before
         }
     }else{
+        $checkout=@{paths=@($approved.Keys)+@('.agents/managed.json')}
         if(Test-Path -LiteralPath $manifest){
             if($migration){
                 . "$Provider/migrations/v5/import.ps1"
                 $old=Read-AgentJson $manifest "$Provider/migrations/v5/schemas/managed.schema.json"
-                Test-OldOwnership $Target $old
+                $checkout.paths+=@($old.files.path)
+                Test-OldOwnership $Target $old $checkout
                 $state=Get-PreviousState $Target
                 $plan.previous=$state.digest;$plan.review=$state.summary.review;$pending=$state.pending
                 foreach($path in $state.changes.Keys){
@@ -123,16 +168,16 @@ function Get-DeploymentPlan([string]$Provider,[string]$Target,[string]$Operation
         foreach($f in $old.files){
             if(-not $migration -and $approved[$f.path] -cne $f.source){throw "Unrecognized managed entry: $($f.path)"}
             Assert-ManagedPath $f.path -Migration:$migration
-            if($owned[$f.path] -or (Get-AgentHash (Resolve-SafePath $Target $f.path)) -ne $f.sha256){$plan.conflicts+="Managed file modified: $($f.path)"}
+            if($owned[$f.path] -or -not (Test-CheckoutHash $Target $f.path $f.sha256 $checkout)){$plan.conflicts+="Managed file modified: $($f.path)"}
             $owned[$f.path]=$true
         }
         if($Operation -ne 'uninstall'){
             $new=@(Get-DeploymentEntries $Provider)
             foreach($f in $new){
                 $expected[$f.path]=$true
-                if($f.path -eq '.agents/.gitignore' -and (Get-AgentHash (Resolve-SafePath $Target $f.path)) -eq $f.sha256){$owned[$f.path]=$true}
+                if($f.path -eq '.agents/.gitignore' -and (Test-CheckoutHash $Target $f.path $f.sha256 $checkout)){$owned[$f.path]=$true}
                 if(-not $owned[$f.path] -and (Test-Path -LiteralPath (Resolve-SafePath $Target $f.path))){$plan.conflicts+="Unowned existing file: $($f.path)"}
-                Add-PlanItem $plan $f.path $f.sha256 $f.source
+                Add-PlanItem $plan $f.path $f.sha256 $f.source $checkout
             }
             $settings=Resolve-SafePath $Target '.agents/config.json'
             if(-not(Test-Path -LiteralPath $settings)){
@@ -154,7 +199,7 @@ function Get-DeploymentPlan([string]$Provider,[string]$Target,[string]$Operation
             }
         }
         $after=if($Operation -eq 'uninstall'){'missing'}else{Get-BytesHash $data['.agents/managed.json']}
-        Add-PlanItem $plan '.agents/managed.json' $after
+        Add-PlanItem $plan '.agents/managed.json' $after -Checkout $checkout
     }
     if($pending.Count){
         foreach($task in $pending.Keys|Sort-Object){
@@ -238,6 +283,15 @@ function Invoke-Deployment([string]$Provider,[string]$Target,[string]$Operation,
                 }
             }
             if((Get-AgentHash $dest) -ne $op.after){throw "Post-write mismatch: $($op.path)"}
+        }
+        if($Operation -eq 'rollback'){
+            foreach($path in $fresh.plan.remove_empty_task_runs){
+                Assert-ImportedTaskTree $Target $path $journal -Empty
+                foreach($relative in "$path/task",$path){
+                    $dir=Resolve-SafePath $Target $relative
+                    if([IO.Directory]::Exists($dir)){[IO.Directory]::Delete($dir,$false)}
+                }
+            }
         }
         if($Operation -notin 'rollback','uninstall'){
             $null=Assert-Consumer $Target

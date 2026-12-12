@@ -1,5 +1,5 @@
 # The only reader for the previous generation. Old trees stay byte-for-byte in place.
-function Test-OldOwnership([string]$Root,$Manifest){
+function Test-OldOwnership([string]$Root,$Manifest,[hashtable]$Checkout){
     $catalog=Read-AgentJson "$PSScriptRoot/catalog.json"
     $key=if($Manifest.layout -eq 'root-layout'){'root'}else{'dot'}
     if($Manifest.version -notmatch '^5\.' -or $Manifest.schema_version -ne 'agents-managed/v5'){throw 'Unsupported migration input.'}
@@ -7,8 +7,12 @@ function Test-OldOwnership([string]$Root,$Manifest){
         $ref=$catalog[$entry.source]
         if(-not $ref -or $ref[$key] -cne $entry.path){throw "Unrecognized previous destination: $($entry.path)"}
         $file=Resolve-SafePath $Root $entry.path
-        if((Get-AgentHash $file) -ne $entry.sha256){throw "Modified previous file: $($entry.path)"}
+        if(-not (Test-CheckoutHash $Root $entry.path $entry.sha256 $Checkout)){throw "Modified previous file: $($entry.path)"}
         $blob=[string](Invoke-AgentGit $Root @('hash-object','--no-filters','--',$entry.path))
+        if($blob -notin $ref.blobs -and (Get-AgentHash $file) -cne $entry.sha256 -and
+           (Get-CheckoutTextHash $Root $entry.path $Checkout) -ceq $entry.sha256){
+            $blob=$Checkout.textIndex[$entry.path]
+        }
         if($blob -notin $ref.blobs -and $entry.source -eq 'bin/agents.cmd'){
             $bytes=[IO.File]::ReadAllText($file).Replace(([string][char]13+[char]10),[string][char]10)
             $data=[Text.Encoding]::UTF8.GetBytes($bytes)
@@ -20,6 +24,28 @@ function Test-OldOwnership([string]$Root,$Manifest){
     if('AGENTS.md' -notin $Manifest.files.path){throw 'Missing predecessor rules.'}
 }
 
+function Test-PreviousTaskResidue([string]$Root,[string]$RunPath,$Pending){
+    # A 6.0.0 rollback could leave an empty task directory. Reuse it only
+    # for the very same import, with a verified rolled-back transaction.
+    foreach($items in $Pending.Values){
+        $files=Get-ImportedTaskFiles $Root $items
+        $first="$RunPath/task/revision-1.json"
+        if(-not $files.Contains($first)){continue}
+        foreach($pointer in Get-ChildItem -LiteralPath (Get-RuntimePath $Root 'ledger/deployments') -Filter 'deploy-*.json' -File -ErrorAction SilentlyContinue){
+            $info=Get-JournalInfo $Root $pointer.BaseName
+            $j=$info.journal
+            if($j.status -ne 'rolled_back' -or $RunPath -cnotin @(Get-ImportedTaskRoots $j)){continue}
+            $written=@{}
+            foreach($entry in $j.entries){if($entry.before -eq 'missing'){$written[$entry.path]=$entry.after}}
+            foreach($file in $files.Keys){
+                if($written[$file] -cne (Get-BytesHash $files[$file])){throw 'Original task no longer matches the rollback journal.'}
+            }
+            Assert-ImportedTaskTree $Root $RunPath $j -Empty
+            return $true
+        }
+    }
+    return $false
+}
 function Get-PreviousState([string]$Root,[switch]$Provider) {
     $base=Resolve-SafePath $Root '.agents/runtime'
     $warnings=[Collections.Generic.List[string]]::new()
@@ -68,10 +94,6 @@ function Get-PreviousState([string]$Root,[switch]$Provider) {
             }
         }
     }
-    foreach($folder in Get-ChildItem -LiteralPath (Join-Path $base 'runs') -Force -ErrorAction SilentlyContinue){
-        $null=Resolve-SafePath $Root ".agents/runtime/runs/$($folder.Name)"
-        if(-not $runs[$folder.Name] -and -not(Test-Path -LiteralPath (Get-RuntimePath $Root "ledger/runs/$($folder.Name).json"))){throw 'Unregistered predecessor run.'}
-    }
     foreach($file in Get-ChildItem -LiteralPath (Join-Path $base 'state/tasks') -File -ErrorAction SilentlyContinue) {
         $relative=".agents/runtime/state/tasks/$($file.Name)"
         $path=Resolve-SafePath $Root $relative
@@ -105,6 +127,15 @@ function Get-PreviousState([string]$Root,[switch]$Provider) {
         }
         $tasks+=@($pointer.id)
         if($pointer.status -eq 'active'){$pending[$pointer.id]=$items}
+    }
+    foreach($folder in Get-ChildItem -LiteralPath (Join-Path $base 'runs') -Force -ErrorAction SilentlyContinue){
+        $rel=".agents/runtime/runs/$($folder.Name)"
+        $null=Resolve-SafePath $Root $rel
+        if($runs[$folder.Name] -or (Test-Path -LiteralPath (Get-RuntimePath $Root "ledger/runs/$($folder.Name).json"))){continue}
+        if($Provider -or -not $folder.PSIsContainer -or $folder.Name -cnotmatch '^run-[0-9a-f]{32}$' -or
+           -not (Test-PreviousTaskResidue $Root $rel $pending)){throw 'Unregistered predecessor run.'}
+        $warnings.Add("Reusing verified empty task directory after rollback: $rel")
+        $snapshots[$rel]='verified-empty'
     }
     if(-not $Provider){
         $folder=Resolve-SafePath $Root 'docs/memory/entries'

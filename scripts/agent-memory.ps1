@@ -6,7 +6,7 @@ function Test-KnowledgeSources {
     if($Entry.schema_version -eq 'agents-knowledge/v6' -and $Entry.freshness.review_after_utc -and $clock -ge [DateTimeOffset]::Parse($Entry.freshness.review_after_utc)) { return $false }
     if($Entry.Contains('lineage')){
         $prior=Resolve-SafePath $Root $Entry.lineage.path
-        if((Get-AgentHash $prior) -ne $Entry.lineage.sha256){
+        if(-not (Test-CheckoutHash $Root $Entry.lineage.path $Entry.lineage.sha256 @{})){
             if($Entry.lineage.path -cnotmatch '^docs/memory/entries/[^/]+\.json$' -or -not [IO.File]::Exists($prior)){return $false}
             $text=[IO.File]::ReadAllText($prior)
             if($text.Contains([char]13) -or -not $text.EndsWith([char]10)){return $false}
@@ -19,7 +19,7 @@ function Test-KnowledgeSources {
     foreach($source in $Entry.sources) {
         $path=if($source.ContainsKey('path')){$source.path}else{$source.snapshot_path}
         if($path -match '^(\.agents/runtime|\.git)(/|$)') { continue }
-        if((Get-AgentHash (Resolve-SafePath $Root $path)) -ne $source.sha256) { return $false }
+        if(-not (Test-CheckoutHash $Root $path $source.sha256 @{})) { return $false }
         $durable=$true
         if($Entry.schema_version -eq 'agents-knowledge/v6') {
             if($source.kind -eq 'official_document') {
