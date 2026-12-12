@@ -1,0 +1,152 @@
+{
+  "schema_version": "agents-knowledge/v6",
+  "id": "M016-unicode-recovery",
+  "key": "deployment-checkout-recovery",
+  "type": "fact",
+  "conclusion": "Check an isolated Git clone and both v5 migrations with an active task, rollback and retry. Match the ownership catalog to the installed version. Review the registered project checks in doctor and plan before relying on a pass. Recover task completion with the recorded revision and digest, and retry interrupted rollback only with a matching journal and fresh preview. Preserve unexpected bytes. When a legacy task reports index drift across Windows hosts, inspect the actual staged paths and file hashes before saving a fresh revision. Compare foreground and redirected CLI results with a non-ASCII path.",
+  "scope": "Agents 6.0.2 project validation, checkout and recovery",
+  "modules": [
+    "deployment",
+    "migration",
+    "validation",
+    "runtime",
+    "tasks",
+    "memory",
+    "hooks"
+  ],
+  "tags": [
+    "rollback",
+    "checkout",
+    "line-endings",
+    "idempotency",
+    "receipts",
+    "continuity",
+    "unicode",
+    "redirected-processes"
+  ],
+  "files": [
+    "docs/templates/codex-hooks.json",
+    "scripts/agents.ps1",
+    "tests/test-workflow.ps1",
+    "tests/test-maintenance.ps1",
+    "migrations/v5/import.ps1",
+    "docs/agents/deployment.json",
+    "scripts/agent-core.ps1",
+    "scripts/agent-checks.ps1",
+    "scripts/agent-tasks.ps1",
+    "scripts/agent-memory.ps1",
+    "scripts/agent-runtime.ps1",
+    "scripts/agent-deployment.ps1",
+    "scripts/project-hooks.ps1"
+  ],
+  "sources": [
+    {
+      "kind": "file_snapshot",
+      "path": "docs/templates/codex-hooks.json",
+      "locator": "Git relative root resolution in both shell templates",
+      "sha256": "a4337e577c429861979de2421fcc30f991f93ccaf4688faa5e6f8635313da067",
+      "commit": "5b229a7574c8dc10a29aeaba7c2bb434603948b9"
+    },
+    {
+      "kind": "file_snapshot",
+      "path": "scripts/agents.ps1",
+      "locator": "Encoding-safe CLI JSON",
+      "sha256": "fec8d8a20a330f086675edec47dfc073c064100a77c6cb81a7de9aefc4215951",
+      "commit": "5b229a7574c8dc10a29aeaba7c2bb434603948b9"
+    },
+    {
+      "kind": "file_snapshot",
+      "path": "tests/test-workflow.ps1",
+      "locator": "Test-Deployment, Test-Migration and Test-Hooks",
+      "sha256": "31de14da7592ab698e75c9ea7a37299fb9be341af867a905a9bbcb2f7c1ca8b6",
+      "commit": "5b229a7574c8dc10a29aeaba7c2bb434603948b9"
+    },
+    {
+      "kind": "file_snapshot",
+      "path": "tests/test-maintenance.ps1",
+      "locator": "Product checks, task completion, knowledge, retention and interrupted rollback fixtures",
+      "sha256": "7b3c3dc974f3ba6ae8af5216adef5a547444981e708a6587046df1ce107d8d36",
+      "commit": "5b229a7574c8dc10a29aeaba7c2bb434603948b9"
+    },
+    {
+      "kind": "file_snapshot",
+      "path": "migrations/v5/import.ps1",
+      "locator": "Previous state and imported task files",
+      "sha256": "42f8063e273378e827949974fe7fc6e188c88dd64394678b701659c7c8ed05ba",
+      "commit": "5b229a7574c8dc10a29aeaba7c2bb434603948b9"
+    },
+    {
+      "kind": "file_snapshot",
+      "path": "docs/agents/deployment.json",
+      "locator": "Versioned Consumer catalog",
+      "sha256": "e5f42eeef068d60b88b49962461a61d896990f15fda2b94ea0ddecefca95a2db",
+      "commit": "5b229a7574c8dc10a29aeaba7c2bb434603948b9"
+    },
+    {
+      "kind": "file_snapshot",
+      "path": "scripts/agent-core.ps1",
+      "locator": "Project checks and checkout hash validation",
+      "sha256": "b7e16268b433161e26b1652d028df3e8222ca870863994aeb983ac7197c30abb",
+      "commit": "5b229a7574c8dc10a29aeaba7c2bb434603948b9"
+    },
+    {
+      "kind": "file_snapshot",
+      "path": "scripts/agent-checks.ps1",
+      "locator": "Affected checks and persisted validation reports",
+      "sha256": "167e977dd25e5f1892346186c0ab72ff10fb9af970ad6981683f1835218abd96",
+      "commit": "5b229a7574c8dc10a29aeaba7c2bb434603948b9"
+    },
+    {
+      "kind": "file_snapshot",
+      "path": "scripts/agent-tasks.ps1",
+      "locator": "Save-AgentTask and Repair-AgentTaskPointer",
+      "sha256": "55676d20640615cb8e9a3c92167ff6c8a85221da537c773db1cf5a8cb6a84064",
+      "commit": "5b229a7574c8dc10a29aeaba7c2bb434603948b9"
+    },
+    {
+      "kind": "file_snapshot",
+      "path": "scripts/agent-memory.ps1",
+      "locator": "Knowledge source and lineage verification",
+      "sha256": "f5627fd05aab9d87228326b3c5e705d7433a9102950fbe2cf84835fbe0ff1a21",
+      "commit": "5b229a7574c8dc10a29aeaba7c2bb434603948b9"
+    },
+    {
+      "kind": "file_snapshot",
+      "path": "scripts/agent-runtime.ps1",
+      "locator": "Run completion and cleanup eligibility",
+      "sha256": "2a495448b8cedbdecb189e6c38c3e8cd786fe839d030dad1d99361ae1b2842dc",
+      "commit": "5b229a7574c8dc10a29aeaba7c2bb434603948b9"
+    },
+    {
+      "kind": "file_snapshot",
+      "path": "scripts/agent-deployment.ps1",
+      "locator": "Versioned membership, journal and rollback",
+      "sha256": "a51823aa05011110660e7f903a4844ca08b5e8cf785b5763c8b921c25cb73b54",
+      "commit": "5b229a7574c8dc10a29aeaba7c2bb434603948b9"
+    },
+    {
+      "kind": "file_snapshot",
+      "path": "scripts/project-hooks.ps1",
+      "locator": "Read-only task inspection and compact context",
+      "sha256": "7371e3c3dd336c6eb231453cac4dd30097a5a91deac33e3fd26bb75d76464a9f",
+      "commit": "5b229a7574c8dc10a29aeaba7c2bb434603948b9"
+    }
+  ],
+  "verified_utc": "2026-12-12T05:44:01.2580430+00:00",
+  "verification": {
+    "method": "Compare isolated installations and rollback bytes, inject interruptions and check CLI receipts on Windows.",
+    "summary": "PowerShell 7.4.22 ran maintenance, deployment and both migration fixtures. A v6.0.1 installation with a project check, scoped instructions, knowledge, an open task and a receipt upgraded without replay. A repeat upgrade was unchanged. Rollback restored 40 sampled hashes and removed the two new catalog files. Redirected PowerShell 7.4.22 and 7.6.9 sessions preserved Chinese paths and hook context. Racing writers produced one accepted revision without duplicating the recorded action.",
+    "result": "passed",
+    "reviewed_by": "Codex"
+  },
+  "freshness": {
+    "review_after_utc": null
+  },
+  "status": "active",
+  "supersedes": [
+    "M015-maintenance-recovery"
+  ],
+  "retracts": [],
+  "sensitive": false,
+  "reusable": true
+}
